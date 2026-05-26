@@ -2,6 +2,7 @@
 ARCTA - UI Views
 Rendert die 3 Phasen: Ingestion, Validation, Export.
 """
+import logging
 import threading
 import tempfile
 import time
@@ -562,8 +563,21 @@ def _export_pdf():
         st.error(f"Fehler beim PDF-Export: {e}")
 
 
+def _cleanup_temp_files():
+    tmp_dir = WORK_DIR / "tmp"
+    if tmp_dir.exists():
+        try:
+            shutil.rmtree(str(tmp_dir))
+            logger = logging.getLogger("arcta")
+            logger.info("Temporary files cleaned up.")
+        except OSError as e:
+            _log_error(f"Cleanup failed: {e}")
+
+
 def _reset_session():
     from src.backend.audio_live import AudioSegment
+
+    _cleanup_temp_files()
 
     if st.session_state.get("recording"):
         stop_event = st.session_state.get("stop_event")
