@@ -125,7 +125,7 @@ def segment_audio(
 
 
 def segment_file(file_path: str, silence_timeout_seconds: Optional[float] = None) -> List[AudioSegment]:
-    from src.backend.audio_file import preprocess_audio
+    from backend.audio_file import preprocess_audio
 
     audio = preprocess_audio(file_path)
     sr = _get_sample_rate()

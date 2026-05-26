@@ -13,7 +13,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from src.frontend.components import (
+from frontend.components import (
     render_metadata_form,
     render_transmission_table,
     render_safety_confirmation,
@@ -101,7 +101,7 @@ def _render_ingestion():
 
 
 def _start_live_recording():
-    from src.backend.audio_live import AudioSegment
+    from backend.audio_live import AudioSegment
     import sounddevice as sd
     import numpy as np
     import queue
@@ -145,7 +145,7 @@ def _start_live_recording():
 
 
 def _poll_live_segments():
-    from src.backend.audio_live import AudioSegment
+    from backend.audio_live import AudioSegment
     import webrtcvad
     import numpy as np
 
@@ -227,10 +227,10 @@ def _poll_live_segments():
 
 
 def _process_uploaded_files():
-    from src.backend.audio_file import preprocess_audio, save_temp_wav
-    from src.backend.audio_live import segment_audio, segment_file
-    from src.backend.stt_client import transcribe_audio
-    from src.backend.llm_client import refine_transcription
+    from backend.audio_file import preprocess_audio, save_temp_wav
+    from backend.audio_live import segment_audio, segment_file
+    from backend.stt_client import transcribe_audio
+    from backend.llm_client import refine_transcription
 
     uploaded = st.session_state.get("uploaded_files", [])
     if not uploaded:
@@ -340,7 +340,7 @@ def _process_uploaded_files():
 
 
 def _refine_with_context(raw_text, session_history):
-    from src.backend.llm_client import refine_transcription
+    from backend.llm_client import refine_transcription
 
     context = st.session_state.get("context_text", "")
     metadata = st.session_state.get("session_metadata", {})
@@ -421,7 +421,7 @@ def _render_validation():
 
 
 def _perform_self_healing():
-    from src.backend.llm_client import correct_transmission
+    from backend.llm_client import correct_transmission
 
     old_parties = st.session_state.edit_parties
     new_parties = st.session_state.get("edit_parties", old_parties)
@@ -510,7 +510,7 @@ def _render_export():
 
 
 def _export_json():
-    from src.backend.exporter import export_json
+    from backend.exporter import export_json
 
     os.makedirs(str(WORK_DIR), exist_ok=True)
     output_path = str(WORK_DIR / "output.json")
@@ -537,7 +537,7 @@ def _export_json():
 
 
 def _export_pdf():
-    from src.backend.exporter import export_pdf
+    from backend.exporter import export_pdf
 
     os.makedirs(str(WORK_DIR), exist_ok=True)
     output_path = str(WORK_DIR / "protokoll.pdf")
@@ -575,7 +575,7 @@ def _cleanup_temp_files():
 
 
 def _reset_session():
-    from src.backend.audio_live import AudioSegment
+    from backend.audio_live import AudioSegment
 
     _cleanup_temp_files()
 

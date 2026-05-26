@@ -6,7 +6,7 @@ import json
 import os
 
 import pytest
-from src.backend.exporter import export_json, export_pdf, _format_timestamp
+from backend.exporter import export_json, export_pdf, _format_timestamp
 
 
 @pytest.fixture

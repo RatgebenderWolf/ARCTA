@@ -5,16 +5,18 @@ Zentrale Streamlit-Anwendung mit State-Management und Error-Logging.
 import logging
 import os
 from datetime import datetime
+import sys
 from pathlib import Path
 
 import streamlit as st
 from dotenv import load_dotenv
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-WORK_DIR = PROJECT_ROOT / "work"
+SRC_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SRC_DIR))
+WORK_DIR = SRC_DIR.parent / "work"
 os.makedirs(str(WORK_DIR), exist_ok=True)
 
-load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(SRC_DIR.parent / ".env")
 
 LOG_FILE = str(WORK_DIR / "errors.log")
 
@@ -60,7 +62,7 @@ if "phase" not in st.session_state:
     st.session_state.uploaded_files = []
     st.session_state.processing = False
 
-from src.frontend.views import render_phase
+from frontend.views import render_phase
 
 render_phase()
 

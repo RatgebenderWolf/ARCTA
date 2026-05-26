@@ -4,7 +4,7 @@ Validates: mono conversion, resampling, loudness normalization, format handling,
 """
 import numpy as np
 import pytest
-from src.backend.audio_file import (
+from backend.audio_file import (
     convert_to_mono,
     load_audio,
     normalize_loudness,
@@ -12,7 +12,7 @@ from src.backend.audio_file import (
     resample_16khz,
     save_temp_wav,
 )
-from src.backend.audio_live import AudioSegment, segment_audio, segment_file
+from backend.audio_live import AudioSegment, segment_audio, segment_file
 
 
 class TestConvertToMono:
@@ -110,7 +110,7 @@ class TestSaveTempWav:
     def test_roundtrip_preserves_data(self, mono_sine_16k, tmp_path):
         out = str(tmp_path / "test.wav")
         save_temp_wav(mono_sine_16k, 16000, out)
-        from src.backend.audio_file import load_audio
+        from backend.audio_file import load_audio
         loaded, sr = load_audio(out)
         assert sr == 16000
         assert abs(len(loaded) - len(mono_sine_16k)) < 10

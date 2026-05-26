@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 import requests
 import requests_mock
-from src.backend.stt_client import transcribe_audio, transcribe_segment
-from src.backend.llm_client import (
+from backend.stt_client import transcribe_audio, transcribe_segment
+from backend.llm_client import (
     _build_prompt,
     _parse_llm_json,
     correct_transmission,
