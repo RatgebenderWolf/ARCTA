@@ -1,0 +1,19 @@
+# ARCTA - Systemkonfiguration
+system:
+  device: "cuda"
+  log_level: "INFO"
+
+vad:
+  silence_timeout_seconds: 10
+  sample_rate: 16000
+
+services:
+  stt_url: "http://127.0.0.1:8000/transcribe"
+  llm_url: "http://localhost:11434/api/generate"
+  llm_model: "qwen3.5:9b"
+
+audio:
+  target_sample_rate: 16000
+  target_lufs: -23.0
+  max_retries: 3
+  request_timeout: 300

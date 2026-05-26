@@ -1,0 +1,15 @@
+# ARCTA - Taktische Ontologie & Funksyntax
+
+funk_syntax:
+  patterns:
+    - "[Empfänger] VON [Absender]"
+    - "[Empfänger1], [Empfänger2] VON [Absender]"
+
+keywords:
+  KOMMEN: "Antwort erwartet / Sprechwunsch"
+  ENDE: "Gespräch beendet"
+  WARTEN_ENDE: "Kurze Pause, Kanal blockiert"
+  HIER: "Sprecheridentifikation"
+  MAYDAY: "Notfall / Höchste Priorität"
+  FLASH: "Dringende operative Meldung"
+  FUNKSTILLE: "Absolute Funkruhe für alle Teilnehmer"
