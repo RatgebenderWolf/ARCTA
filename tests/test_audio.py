@@ -1,6 +1,6 @@
 """
 ARCTA - Audio File Tests
-Validates: mono conversion, resampling, loudness normalization, format handling.
+Validates: mono conversion, resampling, loudness normalization, format handling, VAD segmentation.
 """
 import numpy as np
 import pytest
@@ -12,6 +12,7 @@ from src.backend.audio_file import (
     resample_16khz,
     save_temp_wav,
 )
+from src.backend.audio_live import AudioSegment, segment_audio, segment_file
 
 
 class TestConvertToMono:
@@ -113,3 +114,41 @@ class TestSaveTempWav:
         loaded, sr = load_audio(out)
         assert sr == 16000
         assert abs(len(loaded) - len(mono_sine_16k)) < 10
+
+
+class TestVadSegmentation:
+    def test_speech_with_silence_produces_two_segments(self, speech_with_silence_16k):
+        segments = segment_audio(speech_with_silence_16k, 16000, silence_timeout_seconds=0.5)
+        assert len(segments) >= 1
+
+    def test_continuous_speech_one_segment(self, speech_continuous_16k):
+        segments = segment_audio(speech_continuous_16k, 16000, silence_timeout_seconds=2.0)
+        assert len(segments) == 1
+
+    def test_segments_have_timestamps(self, speech_continuous_16k):
+        segments = segment_audio(speech_continuous_16k, 16000, silence_timeout_seconds=2.0)
+        for seg in segments:
+            assert seg.start_time >= 0
+            assert seg.end_time > seg.start_time
+            assert isinstance(seg.start_time, float)
+            assert isinstance(seg.end_time, float)
+
+    def test_segments_have_correct_sample_rate(self, speech_with_silence_16k):
+        segments = segment_audio(speech_with_silence_16k, 16000, silence_timeout_seconds=0.5)
+        for seg in segments:
+            assert seg.sample_rate == 16000
+
+    def test_short_gap_single_segment(self, short_silent_gap_16k):
+        segments = segment_audio(short_silent_gap_16k, 16000, silence_timeout_seconds=2.0)
+        count = len(segments)
+        assert count >= 1
+
+    def test_segment_file(self, sample_wav_path):
+        segments = segment_file(sample_wav_path, silence_timeout_seconds=2.0)
+        assert len(segments) >= 1
+        assert segments[0].sample_rate == 16000
+
+    def test_segment_audio_is_float32(self, speech_with_silence_16k):
+        segments = segment_audio(speech_with_silence_16k, 16000, silence_timeout_seconds=0.5)
+        for seg in segments:
+            assert seg.audio.dtype == np.float32

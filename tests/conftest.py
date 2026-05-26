@@ -81,3 +81,31 @@ def sample_wav_path(fixtures_dir, mono_sine_16k, sample_rate_16k):
     path = str(fixtures_dir / "test_sine_16k.wav")
     sf.write(path, mono_sine_16k, sample_rate_16k, subtype="PCM_16")
     return path
+
+
+@pytest.fixture
+def speech_with_silence_16k(sample_rate_16k):
+    """3s audio: 1s speech, 1s silence, 1s speech at 16 kHz."""
+    sr = sample_rate_16k
+    speech = (np.sin(2 * np.pi * 440 * np.linspace(0, 1, sr, endpoint=False)) * 0.5).astype(np.float32)
+    silence = np.zeros(sr, dtype=np.float32)
+    return np.concatenate([speech, silence, speech])
+
+
+@pytest.fixture
+def speech_continuous_16k(sample_rate_16k):
+    """2s continuous speech at 16 kHz."""
+    sr = sample_rate_16k
+    t = np.linspace(0, 2, sr * 2, endpoint=False)
+    freq = 300 + 200 * np.sin(2 * np.pi * 2 * t)
+    return (np.sin(2 * np.pi * freq.cumsum() / sr) * 0.5).astype(np.float32)
+
+
+@pytest.fixture
+def short_silent_gap_16k(sample_rate_16k):
+    """1.5s speech, 0.5s silence, 1.5s speech."""
+    sr = sample_rate_16k
+    speech1 = (np.sin(2 * np.pi * 440 * np.linspace(0, 1.5, int(sr * 1.5), endpoint=False)) * 0.5).astype(np.float32)
+    silence = np.zeros(int(sr * 0.5), dtype=np.float32)
+    speech2 = (np.sin(2 * np.pi * 550 * np.linspace(0, 1.5, int(sr * 1.5), endpoint=False)) * 0.5).astype(np.float32)
+    return np.concatenate([speech1, silence, speech2])
