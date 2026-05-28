@@ -1,0 +1,142 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+
+## Allowed Commands
+- pytest
+- pip install
+- git add / commit / push
+- python
+- source
+
+
+## Project
+
+**ARCTA** (Automated Radio Communication Transcription & Analysis) — lokale Streamlit-Anwendung zur automatisierten Transkription und Analyse von BOS-Sprechfunkverkehr (Feuerwehr, Rettung, Bundesheer) via lokaler Whisper-STT und Ollama-LLM.
+
+## Commands
+
+Alle Befehle aus dem `ARCTA/`-Verzeichnis mit aktiviertem Virtualenv ausführen.
+
+**Setup & Starten:**
+```bash
+./run.sh                          # erstellt venv, installiert deps, startet Streamlit
+# Manuell:
+source venv/bin/activate
+streamlit run src/main.py --server.port 8501
+```
+
+**CUDA-Torch für silero-vad (einmalig):**
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+```
+
+**Tests:**
+```bash
+source venv/bin/activate
+pytest tests/                     # alle Tests
+pytest tests/test_audio.py        # einzelne Datei
+pytest tests/ -k "test_stt"       # nach Name filtern
+pytest tests/ --cov=src           # mit Coverage
+```
+
+## Externe Dienst-Abhängigkeiten
+
+Vor der Verarbeitung müssen lokal laufen:
+
+| Service | URL | Funktion |
+|---------|-----|---------|
+| Whisper REST | `http://127.0.0.1:8000/transcribe` | STT via CUDA (RTX 5070 Ti) |
+| Ollama | `http://localhost:11434/api/generate` | LLM (`qwen3.5:9b`) via CUDA |
+
+Konfigurierbar in `config/config.yaml` oder `.env` (Vorlage: `.env.example`).
+
+## Architektur & Pipeline
+
+```
+Audio (.wav/.opus/.mp3)
+  → preprocess_audio()     # pydub: Mono, 16 kHz, Peak-Norm −20 dBFS
+  → segment_audio()        # Silero-VAD (ONNX/CUDA), Fallback: Energy-VAD
+  → transcribe_segment()   # POST Whisper → Verbose JSON mit Segment-Timestamps
+  → Regex-Splitting        # Phase-2: BOS-Endkennwörter aus ontology.yaml
+  → refine_transcription() # LLM Ollama: Dialektkorrektur, Sender/Empfänger, JSON
+  → Export (JSON + PDF)
+```
+
+**Backend-Module** (`src/backend/`):
+- `audio_file.py` — Pydub-Pipeline (Mono, 16 kHz), Peak-Normalisierung, `AudioChunk`-Dataclass, Silero-VAD + Energy-Fallback, `segment_audio()` / `segment_file()`
+- `stt_client.py` — POST an Whisper; erwartet verbose Response (`segments` + `words`); wrapping falls nur `{"text":...}` zurückkommt; exponentieller Backoff (2s, 4s)
+- `llm_client.py` — exakter BOS-System-Prompt (aus requirements); Payload mit `"format":"json"`, `temperature:0.0`; JSON-Validierungsschleife (max. 2 Korrekturversuche); `UNBEKANNT`-Fallback; `split_by_keywords()` für Regex-Segmentierung (Phase 2)
+- `exporter.py` — `export_json()` (neues Schema mit `transmission_id`, `timestamp_relative`, etc.); `export_pdf()` (Helvetica, DIN A4, 15mm Rand, `KeepTogether`-Timeline)
+
+**Frontend** (`src/frontend/`):
+- `views.py` — Phasen-Routing, Pipeline-Orchestrierung, Self-Healing-Loop
+- `components.py` — `render_transmission_table()`, `render_metadata_form()`
+
+**Einstiegspunkt:** `src/main.py` — Logging, State-Initialisierung, `render_phase()`
+
+## Streamlit State Management (Kritisch)
+
+Streamlit führt das Skript bei jeder Interaktion neu aus. **Alle Zustände müssen in `st.session_state`** liegen.
+
+State-Keys (aktuelle Version):
+- `pipeline_step`: `"UPLOAD"` | `"VALIDATION"` | `"EXPORTED"`
+- `user_context`: Freitext-Kontext des Disponenten
+- `transmissions_data`: Liste der verarbeiteten Transmission-Dicts (neues Schema)
+- `session_metadata`: Globale Einsatz-Metadaten
+- `uploaded_files`, `processing`
+
+Neue Keys in `main.py` immer im Initialisierungsblock (`if "pipeline_step" not in st.session_state:`) ergänzen.
+
+## LLM-Output-Schema
+
+Das LLM gibt zurück (validated in `llm_client._validate_schema()`):
+```json
+{
+  "clean_text": "...",
+  "sender": "...",
+  "receiver": "...",
+  "message_type": "Meldung|Befehl|Frage|Antwort|Notruf",
+  "priority": "NORMAL|SEHR_DRINGEND|FLASH|MAYDAY",
+  "keywords": ["KOMMEN"],
+  "confidence": {"stt": 0.8, "llm": 0.9}
+}
+```
+`clean_text` wird in `views.py` auf `refined_text` im finalen Transmission-Record gemappt.
+
+## Konfiguration
+
+- `config/config.yaml` — `session_timeout_seconds`, `stt_service.*`, `llm_service.*`, `audio_processing.*`
+- `config/ontology.yaml` — `roles`, `keywords` (mit `meaning`/`action`), `message_types`, `priorities`, `patterns`
+
+Beide Dateien werden zur Laufzeit geladen — kein Neustart nötig bei Änderungen.
+
+## Export-Datenmodell
+
+`work/output.json` pro Transmission:
+```json
+{
+  "transmission_id": "uuid4",
+  "source_file": "...",
+  "timestamp_relative": {"start": 12.4, "end": 16.2},
+  "timestamp_formatted": "00:00:12 - 00:00:16",
+  "raw_text": "...",
+  "refined_text": "...",
+  "entities": {"sender": "...", "receiver": "..."},
+  "message_type": "...",
+  "priority": "...",
+  "context_tags": [...]
+}
+```
+
+## Git-Workflow
+
+- Commit nach jedem Feature-Teilabschnitt, nachdem die zugehörigen `pytest`-Tests `PASSED` sind
+- Bei Testfehler: max. 2 Korrekturversuche → danach `git checkout -- .` und alternativen Ansatz wählen
+
+## Bereinigung & Logging
+
+- Runtime-Fehler → `work/errors.log` (letzte 20 Zeilen in der Sidebar sichtbar)
+- Exports → `work/output.json`, `work/protokoll.pdf`
+- Alle temporären Audio-Dateien in `work/` werden nach erfolgreichem Export automatisch gelöscht

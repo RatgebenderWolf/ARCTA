@@ -1,15 +1,47 @@
-# ARCTA - Taktische Ontologie & Funksyntax
+version: "1.0"
+system_scope: "BOS-Österreich (Standard)"
 
-funk_syntax:
-  patterns:
-    - "[Empfänger] VON [Absender]"
-    - "[Empfänger1], [Empfänger2] VON [Absender]"
+roles:
+  - Einsatzleitung
+  - Florian Amstetten
+  - Tank Leiben
+  - Tank Amstetten
+  - Pumpe Leiben
+  - Lotse
+  - Kommando
 
 keywords:
-  KOMMEN: "Antwort erwartet / Sprechwunsch"
-  ENDE: "Gespräch beendet"
-  WARTEN_ENDE: "Kurze Pause, Kanal blockiert"
-  HIER: "Sprecheridentifikation"
-  MAYDAY: "Notfall / Höchste Priorität"
-  FLASH: "Dringende operative Meldung"
-  FUNKSTILLE: "Absolute Funkruhe für alle Teilnehmer"
+  KOMMEN:
+    meaning: "Antwort erwartet, Gespräch offen"
+    action: "STAY_OPEN"
+  ENDE:
+    meaning: "Gespräch formal beendet"
+    action: "FORCE_CLOSE"
+  WARTEN ENDE:
+    meaning: "Kurzzeitige Unterbrechung, blockiert"
+    action: "PAUSE_SESSION"
+  MAYDAY:
+    meaning: "Akute Lebensgefahr / Notfallmeldung"
+    action: "PRIORITY_OVERRIDE"
+    set_priority: "MAYDAY"
+  FLASH:
+    meaning: "Höchste einsatztaktische Priorität"
+    action: "PRIORITY_OVERRIDE"
+    set_priority: "FLASH"
+
+message_types:
+  - "Meldung"
+  - "Befehl"
+  - "Frage"
+  - "Antwort"
+  - "Notruf"
+
+priorities:
+  - "NORMAL"
+  - "SEHR_DRINGEND"
+  - "FLASH"
+  - "MAYDAY"
+
+patterns:
+  - "(?P<receiver>.+) VON (?P<sender>.+)"
+  - "HIER (?P<sender>[^,.]+)"

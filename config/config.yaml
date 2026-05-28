@@ -2,18 +2,22 @@
 system:
   device: "cuda"
   log_level: "INFO"
+  session_timeout_seconds: 45.0
 
-vad:
-  silence_timeout_seconds: 10
-  sample_rate: 16000
+stt_service:
+  endpoint: "http://127.0.0.1:8000/transcribe"
+  timeout_seconds: 120
+  retry_attempts: 3
 
-services:
-  stt_url: "http://127.0.0.1:8000/transcribe"
-  llm_url: "http://localhost:11434/api/generate"
-  llm_model: "qwen3.5:9b"
+llm_service:
+  endpoint: "http://localhost:11434/api/generate"
+  model_name: "qwen3.5:9b"
+  temperature: 0.0
+  max_tokens: 1024
+  context_window_history_size: 5
 
-audio:
+audio_processing:
   target_sample_rate: 16000
-  target_lufs: -23.0
-  max_retries: 3
-  request_timeout: 300
+  target_channels: 1
+  normalization_dbfs: -20.0
+  vad_aggressiveness: 3
