@@ -51,6 +51,25 @@ render_phase()
 
 st.sidebar.divider()
 st.sidebar.caption(f"ARCTA v0.2.0 | Schritt: {st.session_state.pipeline_step}")
+
+try:
+    import yaml as _yaml
+    with open(SRC_DIR.parent / "config" / "config.yaml", "r", encoding="utf-8") as _f:
+        _cfg = _yaml.safe_load(_f)
+    _stt_mode = str(_cfg.get("stt_service", {}).get("mode", "local")).lower()
+    _llm_mode = str(_cfg.get("llm_service", {}).get("mode", "local")).lower()
+    _stt_model = (
+        _cfg.get("stt_service", {}).get("online", {}).get("model", "")
+        if _stt_mode == "online" else "whisper-local"
+    )
+    _llm_model = (
+        _cfg.get("llm_service", {}).get("online", {}).get("model", "")
+        if _llm_mode == "online" else _cfg.get("llm_service", {}).get("model_name", "")
+    )
+    st.sidebar.caption(f"STT: {_stt_mode} ({_stt_model}) | LLM: {_llm_mode} ({_llm_model})")
+except Exception as _e:
+    logger.warning("Could not display mode in sidebar: %s", _e)
+
 if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > 0:
     with st.sidebar.expander("Fehler-Log"):
         with open(LOG_FILE, "r", encoding="utf-8") as f:

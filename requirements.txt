@@ -1,3 +1,6 @@
+# Kern-Abhaengigkeiten — unterstuetzen lokale Modelle (Whisper REST, Ollama)
+# UND Online-Modelle via OpenRouter (Modus 'online' in config.yaml).
+# Fuer Online-Modus: OPENROUTER_API_KEY in .env setzen (kein zusaetzliches Paket noetig).
 streamlit>=1.40.0
 soundfile>=0.12.1
 pydub>=0.25.1

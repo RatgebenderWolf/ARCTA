@@ -1,7 +1,11 @@
 """
 ARCTA - LLM Client
-REST-Schnittstelle zu Ollama mit exaktem BOS-System-Prompt, JSON-Format-Enforcement,
+REST-Schnittstelle zur LLM-Verfeinerung mit exaktem BOS-System-Prompt, JSON-Format-Enforcement,
 defensiver JSON-Validierungs-Schleife (max. 2 Korrekturversuche) und Fallback-Mechanismus.
+
+Modus konfigurierbar via config.yaml -> llm_service.mode:
+  - "local":  Ollama-REST-Endpunkt (z.B. qwen3.5:9b)
+  - "online": OpenRouter Chat-Completions (z.B. deepseek/deepseek-v4-flash)
 """
 import json
 import logging
@@ -72,24 +76,41 @@ def _load_ontology() -> dict:
         return yaml.safe_load(f)
 
 
+def _get_llm_config() -> dict:
+    return _load_config().get("llm_service", {})
+
+
+def _get_mode() -> str:
+    return str(_get_llm_config().get("mode", "local")).lower()
+
+
 def _get_llm_url() -> str:
-    cfg = _load_config()
     return os.getenv(
         "LLM_URL",
-        cfg.get("llm_service", {}).get("endpoint", "http://localhost:11434/api/generate"),
+        _get_llm_config().get("endpoint", "http://localhost:11434/api/generate"),
     )
 
 
 def _get_llm_model() -> str:
-    cfg = _load_config()
     return os.getenv(
         "LLM_MODEL",
-        cfg.get("llm_service", {}).get("model_name", "qwen3.5:9b"),
+        _get_llm_config().get("model_name", "qwen3.5:9b"),
     )
 
 
-def _get_llm_config() -> dict:
-    return _load_config().get("llm_service", {})
+def _online_cfg() -> dict:
+    return _get_llm_config().get("online", {}) or {}
+
+
+def _get_online_endpoint() -> str:
+    return _online_cfg().get("endpoint", "https://openrouter.ai/api/v1/chat/completions")
+
+
+def _get_online_model() -> str:
+    return os.getenv(
+        "LLM_ONLINE_MODEL",
+        _online_cfg().get("model", "deepseek/deepseek-v4-flash"),
+    )
 
 
 def _get_history_size() -> int:
@@ -125,12 +146,28 @@ def _build_prompt(
     )
 
 
-def _http_post(prompt: str) -> str:
-    """Send prompt to Ollama; retry with exponential backoff on HTTP errors."""
+def _retry_post(post_fn, label: str, max_retries: int = 3) -> str:
+    """Generischer Retry-Loop fuer LLM-Calls (exponentieller Backoff)."""
+    for attempt in range(1, max_retries + 1):
+        try:
+            logger.info("%s attempt %d/%d", label, attempt, max_retries)
+            text = post_fn()
+            if text is not None:
+                return text
+        except requests.exceptions.RequestException as e:
+            logger.warning("%s attempt %d failed: %s", label, attempt, e)
+            if attempt == max_retries:
+                raise RuntimeError(f"LLM failed after {max_retries} attempts") from e
+        if attempt < max_retries:
+            time.sleep(2 ** (attempt - 1))
+    raise RuntimeError(f"LLM failed after {max_retries} attempts")
+
+
+def _post_local(prompt: str) -> str:
+    """Ollama-Pfad: native /api/generate, Payload mit format=json."""
     url = _get_llm_url()
     model = _get_llm_model()
     cfg = _get_llm_config()
-    max_retries = 3
     timeout = 300
 
     payload = {
@@ -144,20 +181,69 @@ def _http_post(prompt: str) -> str:
         "format": "json",
     }
 
-    for attempt in range(1, max_retries + 1):
-        try:
-            logger.info("LLM attempt %d/%d", attempt, max_retries)
-            resp = requests.post(url, json=payload, timeout=timeout)
-            if resp.status_code == 200:
-                return resp.json().get("response", "")
-            logger.warning("LLM status %d: %s", resp.status_code, resp.text[:200])
-        except requests.exceptions.RequestException as e:
-            logger.warning("LLM attempt %d failed: %s", attempt, e)
-            if attempt == max_retries:
-                raise RuntimeError(f"LLM failed after {max_retries} attempts") from e
-        if attempt < max_retries:
-            time.sleep(2 ** (attempt - 1))
-    raise RuntimeError(f"LLM failed after {max_retries} attempts")
+    def _do() -> Optional[str]:
+        resp = requests.post(url, json=payload, timeout=timeout)
+        if resp.status_code == 200:
+            return resp.json().get("response", "")
+        logger.warning("LLM (local) status %d: %s", resp.status_code, resp.text[:200])
+        return None
+
+    return _retry_post(_do, "LLM (local)")
+
+
+def _post_openrouter(prompt: str) -> str:
+    """OpenRouter-Pfad: OpenAI-kompatibles /chat/completions mit response_format json_object."""
+    api_key = os.getenv("OPENROUTER_API_KEY")
+    if not api_key:
+        raise RuntimeError(
+            "LLM (online) error: OPENROUTER_API_KEY ist nicht in der .env gesetzt. "
+            "Setze den Key oder schalte llm_service.mode auf 'local'."
+        )
+
+    url = _get_online_endpoint()
+    model = _get_online_model()
+    cfg = _get_llm_config()
+    timeout = 300
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://arcta.local",
+        "X-Title": "ARCTA",
+    }
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": float(cfg.get("temperature", 0.0)),
+        "max_tokens": int(cfg.get("max_tokens", 1024)),
+        "response_format": {"type": "json_object"},
+    }
+
+    def _do() -> Optional[str]:
+        resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
+        if resp.status_code == 200:
+            data = resp.json()
+            try:
+                return data["choices"][0]["message"]["content"] or ""
+            except (KeyError, IndexError, TypeError):
+                logger.warning("LLM (online) unexpected response shape: %s", str(data)[:500])
+                return ""
+        logger.warning("LLM (online) status %d: %s", resp.status_code, resp.text[:500])
+        # 4xx (außer 429) sind nicht durch Retry zu beheben — sofort abbrechen mit Server-Antwort.
+        if 400 <= resp.status_code < 500 and resp.status_code != 429:
+            raise RuntimeError(
+                f"LLM (online) HTTP {resp.status_code}: {resp.text[:300]}"
+            )
+        return None
+
+    return _retry_post(_do, "LLM (online)")
+
+
+def _http_post(prompt: str) -> str:
+    """Versendet Prompt an konfigurierten LLM-Backend (local|online)."""
+    if _get_mode() == "online":
+        return _post_openrouter(prompt)
+    return _post_local(prompt)
 
 
 def _validate_schema(data: dict) -> bool:
