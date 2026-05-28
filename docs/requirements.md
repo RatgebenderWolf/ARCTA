@@ -1,0 +1,552 @@
+# Requirements: Automated Radio Communication Transcription & Analysis (ARCTA)
+
+---
+
+## 1. Systemumgebung & Hardware
+
+Standardbetrieb ist eine **lokale, isolierte** Desktop- und Backend-Anwendung ohne externe API-Aufrufe (lokaler Whisper REST + Ollama via CUDA). **Optional** kann pro Service in `config/config.yaml` ein Online-Modus via OpenRouter aktiviert werden — in diesem Fall verlassen Audio- bzw. Textdaten die Maschine (siehe Sektion 5.2, 8.2 und 14).
+
+- **Betriebssystem:** Linux Mint 21.x / 22.x (Ubuntu-Basis)
+- **CPU:** AMD Ryzen 5 (Minimum 16 logische Cores / Threads)
+- **Arbeitsspeicher:** 32 GB DDR4 RAM
+- **Grafikkarte:** NVIDIA RTX 5070 Ti (CUDA-Support zwingend erforderlich für lokalen Modus)
+- **Laufzeitumgebung:** Python 3.10+ innerhalb einer virtuellen Umgebung (`.venv`)
+- **Online-Modus:** zusätzlich `OPENROUTER_API_KEY` in `.env` und Internetzugang erforderlich.
+
+### Kritische CUDA-Bedingung (nur lokaler Modus)
+Im **lokalen Modus** müssen alle rechenintensiven KI-Komponenten (Whisper-STT sowie Ollama-LLM) explizit so konfiguriert sein, dass sie die NVIDIA-GPU via CUDA nutzen. Ein Fallback auf CPU-Execution während des regulären Betriebs ist für die Transkription und Inferenz untersagt (Ausnahme: Unkritische administrative Skripte). Im **Online-Modus** übernimmt der Cloud-Provider die Inferenz; CUDA ist dort nicht erforderlich.
+
+---
+
+## 2. Projektbeschreibung & Systemarchitektur
+
+### Zielsetzung
+ARCTA (Automated Radio Communication Transcription & Analysis) dient der automatisierten, lokalen Erfassung, Transkription, Strukturierung und Analyse von Sprechfunkverkehr aus dem BOS-Bereich (Behörden und Organisationen mit Sicherheitsaufgaben wie Feuerwehr, Rettung, Bundesheer). Das System verarbeitet asynchrone Audio-Batches, rekonstruiert den Gesprächsverlauf mittels einer dreistufigen Hybrid-Segmentierung und überführt dialektbehaftete Rohdaten in ein normiertes, hochdeutsches Einsatzprotokoll.
+
+### Systemarchitektur & Pipeline-Ablauf
+Die Anwendung folgt einer sequentiellen Pipeline, gesteuert über eine zentrale Orchestrierungsschicht im Backend:
+
+1. **Audio Ingestion & Vorverarbeitung:** Validierung, Konvertierung, Normalisierung und Voice Activity Detection (VAD).
+2. **STT (Speech-to-Text):** Übergabe der Segmente an eine lokale Whisper-Instanz via REST-Schnittstelle unter Beibehaltung exakter Zeitstempel.
+3. **Hybrid-Segmentierung:** Kombination aus zeitbasierten Whisper-Blöcken, syntaktischen Regex-Regeln des BOS-Funks und semantischer LLM-Nachbesserung.
+4. **LLM-Veredelung:** Kontextsensitive Korrektur von Dialekten, semantische Filterung anhand einer statischen Ontologie und automatische Sprecheridentifikation (Sender/Empfänger).
+5. **Human-in-the-Loop Validation:** Visuelle Aufbereitung in einer Streamlit-Web-UI zur manuellen Korrektur durch den Benutzer inklusive eines Self-Healing-Reprocessing-Loops.
+6. **Strukturierter Export:** Persistierung des finalen Zustands in eine valide JSON-Struktur sowie Generierung eines druckfähigen PDF-Einsatzprotokolls.
+
+---
+
+## 3. Projekt- & Verzeichnisstruktur
+
+Das Projekt muss exakt nach der folgenden Struktur aufgebaut werden. Alle temporären Verarbeitungsdaten, Logfiles und finalen Exporte werden in einem dedizierten, flüchtigen Arbeitsverzeichnis (`work/`) verwaltet.
+
+```text
+ARCTA/
+├── config/
+│   ├── config.yaml          # Globale Systemparameter (Modellnamen, Timeouts, REST-Ports)
+│   └── ontology.yaml        # Taktische Begriffe, Schlüsselwörter, Rollen & BOS-Muster
+├── src/
+│   ├── __init__.py
+│   ├── main.py              # Hauptanwendung (Streamlit-Zentrale & Pipeline-Orchestrator)
+│   ├── frontend/
+│   │   ├── __init__.py
+│   │   ├── components.py    # UI-Widgets, Statusanzeigen, interaktive Tabellen
+│   │   └── views.py         # Ansichten für Upload-, Validierungs- und Exportphase
+│   └── backend/
+│       ├── __init__.py
+│       ├── audio_file.py    # Audio-Konvertierung, Normalisierung und VAD-Schnitt
+│       ├── stt_client.py    # REST-Client für die lokale Whisper-API
+│       ├── llm_client.py    # REST-Client für Ollama (Inferenz, Prompting, JSON-Validierung)
+│       └── exporter.py      # Generierung von output.json und ReportLab PDF
+├── tests/
+│   ├── test_audio.py        # Unittests für pydub-Konvertierung & VAD
+│   ├── test_pipeline.py     # Integrationstests der Segmentierungs- und LLM-Logik
+│   └── test_exporter.py     # Validierung der JSON-Struktur und PDF-Layoutintegrität
+├── docs/
+│   └── architecture.md      # Technische Dokumentation der Softwarekomponenten
+├── work/                    # Lokales Arbeitsverzeichnis (Temporäres Audio, Logs, Exporte)
+│   ├── errors.log           # Zentrales Fehler-Logfile
+│   └── .gitkeep             # Verzeichnisplatzhalter für Git
+├── .env.example             # Vorlage für Umgebungsvariablen (API-Pfade, Ports, Pfade)
+├── .gitignore               # Ignoriert .venv/, work/* (außer .gitkeep), und sensitive Daten
+├── requirements.txt         # Explizite, versionierte Python-Abhängigkeiten
+└── run.sh                   # Start-Skript für Linux Mint (Aktiviert venv, prüft CUDA & startet Streamlit)
+
+```
+
+---
+
+## 4. Audio-Ingestion & Vorverarbeitung
+
+### Technische Anforderungen (Input)
+
+Das Backend muss die Formate `.wav`, `.opus` und `.mp3` nativ akzeptieren. Mehrfach-Uploads (Batching) innerhalb einer Session sind zulässig.
+
+### Vorverarbeitungs-Pipeline (`src/backend/audio_file.py`)
+
+Jede hochgeladene Datei muss vor der Weiterleitung an das STT-System mithilfe der Bibliothek `pydub` (unter Verwendung des systemweiten `ffmpeg`-Backends) standardisiert werden:
+
+1. **Kanalkonvertierung:** Transformation von Stereo/Multi-Kanal in ein striktes **Mono-Signal**.
+2. **Resampling:** Konvertierung der Abtastrate auf exakt **16.000 Hz (16 kHz)**.
+3. **Lautstärke-Normalisierung:** Durchführung einer Peak-Normalisierung auf einen Zielwert von `-20 dBFS`, um Übersteuerungen oder zu leise Passagen im Sprechfunk auszugleichen.
+4. **Voice Activity Detection (VAD):** Integration von `silero-vad` (lokales ONNX-Modell via CUDA), um reine Rausch- oder Stille-Phasen vorab zu isolieren. Das System übergibt nur Audioabschnitte mit tatsächlicher Sprachaktivität an den STT-Dienst, um Inferenzzeit zu sparen. Die relativen Zeitstempel zum Sessionstart müssen dabei mathematisch exakt beibehalten werden.
+
+---
+
+## 5. Speech-to-Text (STT) Schnittstelle
+
+Die Transkription erfolgt entweder über einen lokalen REST-Service (Default) oder via OpenRouter (optional). Der aktive Modus wird in `config/config.yaml` unter `stt_service.mode` gesetzt (`"local"` | `"online"`).
+
+### 5.1 Lokaler Modus (Default)
+
+Lokaler REST-Service hostet das Whisper-Modell, beschleunigt über CUDA.
+
+* **Endpoint:** `POST http://127.0.0.1:8000/transcribe`
+* **Payload:** `multipart/form-data` mit dem Parameter `file` (Binärdaten des normalisierten Mono-Audios).
+* **Zwingendes Antwortformat (JSON):** Der Service darf keinen flachen Text zurückgeben, sondern muss eine detaillierte Struktur inklusive Zeitstempeln auf Segment- und Wortebene liefern.
+
+```json
+{
+  "text": "florian amstetten von tank leiben kommen",
+  "segments": [
+    {
+      "id": 0,
+      "start": 12.4,
+      "end": 16.2,
+      "text": "florian amstetten von tank leiben kommen",
+      "words": [
+        {"word": "florian", "start": 12.4, "end": 12.9},
+        {"word": "amstetten", "start": 12.9, "end": 13.5},
+        {"word": "von", "start": 13.5, "end": 13.8},
+        {"word": "tank", "start": 13.8, "end": 14.3},
+        {"word": "leiben", "start": 14.3, "end": 15.0},
+        {"word": "kommen", "start": 15.0, "end": 16.2}
+      ]
+    }
+  ]
+}
+
+```
+
+### Zeitbasis-Regel
+
+Alle Zeitstempel (`start`, `end`) beziehen sich auf Sekunden als Gleitkommazahl (`float`), relativ zum Beginn der jeweiligen Audiodatei. Bei Multi-File-Uploads berechnet das Backend eine globale, fortlaufende Zeitachse (kumulierte Addition der Einzellängen in chronologischer Reihenfolge der Dateinamen oder Metadaten).
+
+### 5.2 Online-Modus (optional, OpenRouter)
+
+Wird `stt_service.mode: "online"` gesetzt, dispatcht `src/backend/stt_client.py` auf den OpenRouter-Endpoint.
+
+* **Endpoint:** `POST https://openrouter.ai/api/v1/audio/transcriptions`
+* **Auth:** `Authorization: Bearer <OPENROUTER_API_KEY>` (aus `.env`)
+* **Payload (JSON, kein multipart):**
+
+```json
+{
+  "model": "nvidia/parakeet-tdt-0.6b-v3",
+  "input_audio": {"data": "<base64-encoded-wav>", "format": "wav"},
+  "language": "de"
+}
+```
+
+* **Standardmodell:** `nvidia/parakeet-tdt-0.6b-v3`. Konfigurierbar via `stt_service.online.model` oder ENV-Variable `STT_ONLINE_MODEL`.
+* **Antwort-Normalisierung:** Die OpenRouter-Antwort wird in `_normalize_response()` auf das in 5.1 beschriebene Verbose-Schema gemappt (Fallback: ein synthetisches Segment über die volle Audiodauer, falls keine `segments` geliefert werden). Die nachgelagerte Pipeline arbeitet modus-agnostisch weiter.
+* **Fehlerverhalten:** 4xx-Antworten (außer 429) werfen sofort einen `RuntimeError` mit HTTP-Status und Server-Body — kein sinnloser Retry-Loop bei Auth- oder Bad-Request-Fehlern.
+
+---
+
+## 6. Dreistufige Hybrid-Segmentierungsstrategie
+
+Sprechfunk im BOS-Bereich besitzt keine studiofokussierten Pausen, leidet unter Überlappungen ("Zwischenfunken") und weist eine hochgradig dynamische Struktur auf. Zur zuverlässigen Extraktion einzelner Funksprüche implementiert der Agent eine dreistufige Pipeline:
+
+### Phase 1: Primitive Segmente (STT-Basis)
+
+Das System übernimmt die von Whisper gelieferten nativen `segments` als initiale, rein zeitbasierte Rohblöcke. Ein primitiver Funkspruch beginnt mit dem `start`-Wert des ersten Worts und endet mit dem `end`-Wert des letzten Worts eines Segments.
+
+### Phase 2: Regelbasierte Syntax-Detektion (Regex)
+
+Das Backend analysiert die Textinhalte der primitiven Segmente kontinuierlich anhand der in `config/ontology.yaml` hinterlegten BOS-Muster mittels regulärer Ausdrücke (Case-Insensitive):
+
+* **Start-Indikatoren:** Erkennung von Phrasen wie `^.*\\bVON\\b.*$` oder `^\\bHIER\\b.*$`. Wird ein bekanntes Funkrufzeichen aus der Ontologie extrahiert, markiert dies den potenziellen Beginn eines neuen Sprecherwechsels.
+* **Ende-Indikatoren:** Explizite Erkennung der normierten Abschlusswörter wie `\\bKOMMEN\\b`, `\\bENDE\\b` oder `\\bWARTEN ENDE\\b`. Diese Worte erzwingen einen harten Schnitt des Segments, selbst wenn Whisper nachfolgende Sätze in denselben Block gruppiert hat.
+
+### Phase 3: Semantische LLM-Segmentierung & Konsolidierung
+
+Da Phase 1 und Phase 2 fehleranfällig gegenüber akustischen Fehlinterpretationen sind, führt die Orchestrierungsschicht die vorsegmentierten Textblöcke zusammen und übergibt sie blockweise im Kontext an das lokale LLM. Das LLM besitzt das exklusive Recht, Segmente semantisch zu spalten (z. B. wenn ein "Zwischenfunker" mitten im Satz einbricht) oder zusammenzuführen (z. B. wenn eine Sprechpause fälschlicherweise als Gesprächsende gewertet wurde).
+
+---
+
+## 7. Funkverkehr-Erkennung (Session-Grouping)
+
+Ein **Funkverkehr** beschreibt eine in sich geschlossene Konversation (z. B. eine vollständige Abfrage von Lagemeldungen).
+
+* **Beginn:** Erster erkannter Funkspruch der Session oder nach einer expliziten `ENDE`-Meldung des vorherigen Funkverkehrs.
+* **Ende-Kriterien:**
+1. Das explizite Auftreten des Keywords `ENDE` im veredelten Text.
+2. Ein konfigurierbarer Timeout (Parameter `session_timeout_seconds` in `config.yaml`, Default: `45.0 Sekunden`) ohne jegliche relevante Sprachaktivität.
+3. Die explizite semantische Klassifizierung des LLMs, dass ein Thema formal abgeschlossen wurde.
+
+
+
+---
+
+## 8. LLM-Verarbeitung & Veredelung (`src/backend/llm_client.py`)
+
+Die LLM-Veredelung erfolgt entweder lokal über Ollama (Default) oder via OpenRouter (optional). Der aktive Modus wird in `config/config.yaml` unter `llm_service.mode` gesetzt (`"local"` | `"online"`). Beide Modi nutzen dieselbe `_build_prompt()`-Logik und denselben Validierungs-/Korrektur-Loop — nur der HTTP-Versand unterscheidet sich.
+
+### 8.1 Lokaler Modus (Default) — Ollama
+
+Lokale Instanz von **Ollama**, welche standardmäßig das Modell `qwen3.5:9b` über CUDA ausführt.
+
+* **Endpoint:** `POST http://localhost:11434/api/generate`
+* **Payload-Konstruktion:** Das Argument `"format": "json"` **muss** zwingend im Request-Body übergeben werden, um das Modell deterministisch auf JSON-Ausgaben zu zwingen.
+
+### LLM Inferenz-Payload (Beispiel)
+
+```json
+{
+  "model": "qwen3.5:9b",
+  "prompt": "[Zusammengeführter Prompt aus System-Regeln, Ontologie, Historie und Rohtext]",
+  "options": {
+    "temperature": 0.0,
+    "num_predict": 1024
+  },
+  "stream": false,
+  "format": "json"
+}
+
+```
+
+### Prompt-Injektion-Architektur (Strikte Struktur)
+
+Der Prompt setzt sich dynamisch aus vier Komponenten zusammen:
+
+1. **System-Prompt:** Definition der Rolle (BOS-Experte Österreich), Transformationsregeln (Dialektkompensation, z. B. "tank" -> "Tanklöschfahrzeug" gem. Ontologie, Syntaxkorrektur).
+2. **Ontologie-Kontext:** Injektion der serialisierten `ontology.yaml` zur korrekten Zuordnung von Rufzeichen und Prioritäten.
+3. **Historischer Verlauf:** Die letzten `N` (konfigurierbar) bereits verarbeiteten und veredelten Funksprüche, um Kontinuität bei unvollständigen Sätzen zu gewährleisten.
+4. **User-Kontext:** Freitext-Eingaben des Disponenten aus der UI-Phase 1.
+
+### Exakter System-Prompt (Mandatory)
+
+```text
+SYSTEM:
+Du bist eine hochpräzise Analyse-Einheit für den österreichischen BOS-Sprechfunk (Feuerwehr, Rettung, Bundesheer). Deine Aufgabe ist es, einen fehlerhaften, dialektgeprägten STT-Rohtext in ein standardisiertes, strukturiertes JSON-Format zu transformieren.
+
+STRIKTE REGELN:
+1. KORREKTUR: Transformiere Dialektausdrücke und akustische Fehler in fehlerfreies Hochdeutsch unter strikter Einhaltung der BOS-Funksyntax (z.B. "florian amstetten von tank leiben" -> "Florian Amstetten von Tank Leiben").
+2. IDENTIFIKATION: Ermittle anhand des Textes und Mustern ("SENDER von EMPFÄNGER") exakt das sendende Funkrufzeichen (sender) und das empfangende Funkrufzeichen (receiver). Nutze dafür die bereitgestellte ONTOLOGY.
+3. KLASSIFIKATION: Bestimme den Nachrichtentyp (message_type) und die Priorität (priority) anhand der Schlüsselwörter in der ONTOLOGY.
+4. SEGMENTIERUNG: Falls der Rohtext Funksprüche von verschiedenen Sendern enthält (Zwischenfunken), trenne diese strikt.
+5. OUTPUT: Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt, das exakt dem vorgegebenen SCHEMA entspricht. Füge keinerlei Erklärungen, Einleitungen oder Markdown-Formatierungen außerhalb des JSON-Blocks hinzu.
+
+KONTEXT DER VORHERIGEN FUNKSPRÜCHE:
+{previous_transmissions}
+
+ONTOLOGIE (YAML):
+{ontology_yaml}
+
+MANUELLER USER-KONTEXT (EINSATZDETAILS):
+{user_context}
+
+AKTUELLER ROHTEXT ZUR VERARBEITUNG:
+{raw_text}
+
+```
+
+### Strikte LLM-Ausgabestruktur (Target Schema)
+
+Das LLM **muss** für jedes verarbeitete Segment eine Antwort liefern, die exakt folgendem JSON-Schema entspricht:
+
+```json
+{
+  "transmission_id": "Format: UUIDv4",
+  "clean_text": "Florian Amstetten von Tank Leiben, kommen.",
+  "sender": "Tank Leiben",
+  "receiver": "Florian Amstetten",
+  "message_type": "Meldung",
+  "priority": "NORMAL",
+  "start_time": 12.4,
+  "end_time": 16.2,
+  "confidence": {
+    "stt": 0.81,
+    "llm": 0.95
+  },
+  "keywords": ["KOMMEN"]
+}
+
+```
+
+### 8.2 Online-Modus (optional, OpenRouter)
+
+Wird `llm_service.mode: "online"` gesetzt, dispatcht `_http_post()` auf `_post_openrouter()`.
+
+* **Endpoint:** `POST https://openrouter.ai/api/v1/chat/completions` (OpenAI-kompatibel)
+* **Auth:** `Authorization: Bearer <OPENROUTER_API_KEY>` (aus `.env`)
+* **Payload (Beispiel):**
+
+```json
+{
+  "model": "deepseek/deepseek-v4-flash",
+  "messages": [{"role": "user", "content": "<vollstaendiger BOS-Prompt aus _build_prompt()>"}],
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "response_format": {"type": "json_object"}
+}
+```
+
+* **Standardmodell:** `deepseek/deepseek-v4-flash`. Konfigurierbar via `llm_service.online.model` oder ENV-Variable `LLM_ONLINE_MODEL`.
+* **Geteilte Parameter:** `temperature`, `max_tokens` und `context_window_history_size` werden aus den top-level-Feldern von `llm_service` übernommen (gelten für beide Modi).
+* **Antwort-Extraktion:** `response["choices"][0]["message"]["content"]` (statt Ollamas `response`-Feld).
+* **Fehlerverhalten:** 4xx-Antworten (außer 429) werfen sofort `RuntimeError` mit HTTP-Status und Server-Body.
+
+### Defensiver Parser & JSON-Validierungs-Schleife
+
+Der `llm_client.py` muss die Antwort des Modells validieren — **modus-agnostisch**, also identisch für Ollama- und OpenRouter-Responses. Falls das JSON unvollständig ist oder Syntaxfehler aufweist, muss das System einen automatischen Fehler-Korrektur-Prompt (Maximal 2 Versuche) an den aktiven Backend-Endpoint senden. Schlägt dies fehl, greift ein Fallback-Mechanismus: Das System baut manuell ein valides JSON-Objekt, befüllt `clean_text` mit dem unveränderten `raw_text`, setzt `sender` und `receiver` auf `"UNBEKANNT"` und loggt den Vorfall in `work/errors.log`.
+
+---
+
+## 9. Statische System-Ontologie (`config/ontology.yaml`)
+
+Die Ontologie dient als Single Source of Truth für zulässige Rollen, Funkrufzeichen-Muster, Prioritäten-Mapping und textuelle Trigger.
+
+```yaml
+version: "1.0"
+system_scope: "BOS-Österreich (Standard)"
+
+roles:
+  - Einsatzleitung
+  - Florian Amstetten
+  - Tank Leiben
+  - Tank Amstetten
+  - Pumpe Leiben
+  - Lotse
+  - Kommando
+
+keywords:
+  KOMMEN:
+    meaning: "Antwort erwartet, Gespräch offen"
+    action: "STAY_OPEN"
+  ENDE:
+    meaning: "Gespräch formal beendet"
+    action: "FORCE_CLOSE"
+  WARTEN ENDE:
+    meaning: "Kurzzeitige Unterbrechung, blockiert"
+    action: "PAUSE_SESSION"
+  MAYDAY:
+    meaning: "Akute Lebensgefahr / Notfallmeldung"
+    action: "PRIORITY_OVERRIDE"
+    set_priority: "MAYDAY"
+  FLASH:
+    meaning: "Höchste einsatztaktische Priorität"
+    action: "PRIORITY_OVERRIDE"
+    set_priority: "FLASH"
+
+message_types:
+  - "Meldung"
+  - "Befehl"
+  - "Frage"
+  - "Antwort"
+  - "Notruf"
+
+priorities:
+  - "NORMAL"
+  - "SEHR_DRINGEND"
+  - "FLASH"
+  - "MAYDAY"
+
+patterns:
+  - "(?P<receiver>.+) VON (?P<sender>.+)"
+  - "HIER (?P<sender>[^,.]+)"
+
+```
+
+---
+
+## 10. Konfigurations-Spezifikation (`config/config.yaml`)
+
+```yaml
+system:
+  device: "cuda"
+  log_level: "INFO"
+  session_timeout_seconds: 45.0
+
+stt_service:
+  mode: "local"                              # "local" | "online"
+  # Lokal (Whisper REST):
+  endpoint: "http://127.0.0.1:8000/transcribe"
+  timeout_seconds: 120
+  retry_attempts: 3
+  # Online (OpenRouter):
+  online:
+    provider: "openrouter"
+    endpoint: "https://openrouter.ai/api/v1/audio/transcriptions"
+    model: "nvidia/parakeet-tdt-0.6b-v3"
+    language: "de"
+    response_format: "verbose_json"
+
+llm_service:
+  mode: "local"                              # "local" | "online"
+  # Lokal (Ollama):
+  endpoint: "http://localhost:11434/api/generate"
+  model_name: "qwen3.5:9b"
+  temperature: 0.0
+  max_tokens: 1024
+  context_window_history_size: 5
+  # Online (OpenRouter):
+  online:
+    provider: "openrouter"
+    endpoint: "https://openrouter.ai/api/v1/chat/completions"
+    model: "deepseek/deepseek-v4-flash"
+
+audio_processing:
+  target_sample_rate: 16000
+  target_channels: 1
+  normalization_dbfs: -20.0
+  vad_aggressiveness: 3
+```
+
+**Hinweise:**
+- Für `mode: "online"` muss `OPENROUTER_API_KEY` in `.env` gesetzt sein. Vorlage: `.env.example`.
+- **Mischbetrieb** ist erlaubt (z.B. STT online + LLM lokal oder umgekehrt) — die Modi werden pro Service einzeln dispatcht.
+- Optionale ENV-Overrides für Modellnamen ohne config.yaml zu ändern: `STT_ONLINE_MODEL`, `LLM_ONLINE_MODEL`.
+
+---
+
+## 11. Web-UI & State-Management (`src/main.py`)
+
+Die Benutzeroberfläche wird mittels **Streamlit** realisiert. Da Streamlit bei Benutzerinteraktionen das Skript von oben nach unten neu ausführt, ist ein robustes State-Management über `st.session_state` zwingend erforderlich. Ein Datenverlust während des Workflows muss architektonisch ausgeschlossen sein.
+
+### Zustandskomponenten im `st.session_state`
+
+* `st.session_state.pipeline_step`: Steuert die aktive Ansicht (`"UPLOAD"`, `"VALIDATION"`, `"EXPORTED"`).
+* `st.session_state.user_context`: Speicher für das optionale Freitextfeld der Einsatzdetails.
+* `st.session_state.transmissions_data`: Eine Liste von Dictionaries, welche die veredelten Segmente im exakten Format des LLM-Target-Schemas hält.
+* `st.session_state.session_metadata`: Globale Metadaten der aktuellen Verarbeitung (Datum, Einsatzname, Beteiligte).
+
+---
+
+### UI-Phasen & Benutzerführung
+
+#### Phase 1: Ingestion & Initialisierung (`src/frontend/views.py` -> Upload)
+
+* **Komponenten:** File-Uploader für mehrere Dateien (`.wav`, `.opus`, `.mp3`). Textarea für optionalen Kontext (z. B. *"Verkehrsunfall auf A1, Beteiligte Feuerwehren: Amstetten und Leiben"*). Ein Button **"Verarbeitung starten"**.
+* **Aktion:** Beim Klick wird die Backend-Pipeline asynchron getriggert. Ein globaler `st.progress`-Balken visualisiert den Status (Konvertierung -> STT -> Segmentierung -> LLM-Analyse). Nach Abschluss werden die Daten in `st.session_state.transmissions_data` geschrieben und `pipeline_step` auf `"VALIDATION"` gesetzt.
+
+#### Phase 2: Human-in-the-Loop Korrektur & Semantische Veredelung
+
+* **Komponenten:** Darstellung des rekonstruierten Funkverkehrs als chronologische Timeline. Jedes Segment wird in einer editierbaren Karte oder Tabellenzeile dargestellt.
+* **Editierbare Felder:** Der Benutzer kann den `refined_text`, den erkannten `sender` sowie den `receiver` über Dropdowns (gespeist aus `ontology.yaml`) oder Freitext korrigieren.
+* **Der Self-Healing Loop (Kritisch):** Ändert der Benutzer manuell ein kritisches Feld (z. B. Korrektur des Einsatznamens in den globalen Metadaten oder fundamentale Anpassung eines Funkrufzeichens einer Partei), wird ein interaktiver Button **"Protokoll neu synchronisieren"** eingeblendet. Bei Aktivierung triggert das System im Hintergrund ein **LLM REPROCESS** über alle betroffenen Segmente. Das LLM erhält die manuellen Korrekturen als fixierte Parameter im `user_context`, um nachgelagerte Zuordnungen (z.B. Pronomen-Referenzen oder unvollständige Folgesätze) automatisch im gesamten Verlauf zu korrigieren.
+* **Abschluss:** Ein Button **"Protokoll validieren & abschließen"** friert den Zustand ein, berechnet die finalen Metadaten und schaltet um auf Phase 3.
+
+---
+
+## 12. Exporter-Spezifikation (`src/backend/exporter.py`)
+
+### 12.1 Datenmodell (`work/output.json`)
+
+Nach der Validierung generiert das System eine standardisierte JSON-Datei. Das Datenmodell verknüpft globale Metadaten mit der sequentiellen Liste der korrigierten Funksprüche.
+
+```json
+{
+  "session_metadata": {
+    "date": "2026-05-27",
+    "operation_name": "Brandeinsatz Übung Amstetten",
+    "parties": [
+      "Tank Leiben",
+      "Florian Amstetten",
+      "Einsatzleitung"
+    ],
+    "used_models": {
+      "stt_model": "Whisper-Local-REST-Verbose",
+      "llm_model": "qwen3.5:9b"
+    },
+    "total_transmissions": 1
+  },
+  "transmissions": [
+    {
+      "transmission_id": "4a1b2c3d-e4f5-6a7b-8c9d-0e1f2a3b4c5d",
+      "source_file": "einsatz_audio_part1.wav",
+      "timestamp_relative": {
+        "start": 12.4,
+        "end": 16.2
+      },
+      "timestamp_formatted": "00:02:04 - 00:02:08",
+      "raw_text": "florian amstetten von tank leiben kommen",
+      "refined_text": "Florian Amstetten von Tank Leiben, kommen.",
+      "entities": {
+        "sender": "Tank Leiben",
+        "receiver": "Florian Amstetten"
+      },
+      "message_type": "Meldung",
+      "priority": "NORMAL",
+      "context_tags": ["Sprechwunsch"]
+    }
+  ]
+}
+
+```
+
+### 12.2 PDF-Protokoll-Generierung (`ReportLab`)
+
+Die Generierung des Dokuments `protokoll.pdf` erfolgt über die Bibliothek `reportlab`. Da es sich um ein offizielles Protokoll handelt, gelten strikte Formatierungsvorgaben:
+
+* **Seitenlayout:** DIN A4 Hochformat, einheitlicher Seitenrand von `15mm` an allen Kanten.
+* **Typografie:** Verwendung von Standard-Systemschriftarten (Helvetica / Helvetica-Bold). Schriftgrößen: Titel `22pt`, Sektions-Überschriften `14pt`, Fließtext/Timeline `10pt` mit einem Zeilenabstand (`leading`) von `14pt`.
+* **Header-Block:** Tabellarische Darstellung der Einsatz-Metadaten (Einsatzname, Datum, Beteiligte Einheiten) im oberen Bereich der ersten Seite, optisch getrennt durch eine dezente, graue Linie (0.5pt).
+* **Timeline-Layout:** Chronologische Darstellung der Funksprüche. Jedes Element besteht aus:
+* Einem linksbündigen, fetten Zeitstempel im Format `[HH:MM:SS]` (berechnet aus den relativen Sekunden).
+* Der Sprecher-Relation in der Form: **Sender** → **Empfänger**.
+* Dem eingerückten, sauber formatierten `refined_text` im Blocksatz.
+
+
+* **Seitenumbruch-Schutz:** Überschriften und Timeline-Blöcke müssen mittels `KeepTogether` vor unschönen Seitenumbrüchen (Orphan-Lines) geschützt werden.
+
+---
+
+## 13. Robustheit, Fehlerbehandlung & Logging
+
+Das System muss defensiv programmiert werden und darf bei Fehlern in Subsystemen niemals unkontrolliert abstürzen.
+
+* **Zentrales Logging:** Alle Log-Ausgaben (Sicherheitsstufen INFO, WARNING, ERROR) müssen zeitgleich in die Standardausgabe (`stdout`) und in die Datei `work/errors.log` geschrieben werden. Jeder Eintrag benötigt einen ISO-8601-Zeitstempel.
+* **STT-Ausfallsicherheit:** Schlägt der Aufruf des Whisper-REST-Endpoints fehl (z. B. Verbindungsabbruch oder temporäre Überlastung der GPU), muss der `stt_client.py` einen exponentiellen Backoff-Retry-Mechanismus ausführen (3 Versuche, Startverzögerung 2 Sekunden). Ist der Dienst dauerhaft offline, bricht die Pipeline ab und meldet dem Benutzer über ein Streamlit-Error-Widget das Infrastrukturproblem.
+* **LLM-Ausfallsicherheit:** Bei Fehlern des Ollama-Dienstes greift das in Sektion 8 definierte Fallback-Verfahren (Rückfall auf Rohtext, Kennzeichnung als `"UNBEKANNT"`, Protokollierung im Logfile). Die UI muss den Benutzer mittels eines Warning-Banners darüber informieren, dass Segmente ohne semantische Veredelung dargestellt werden.
+* **Dateivalidierung:** Ungültige, beschädigte oder nicht unterstützte Audiodateien müssen beim Upload abgefangen werden. Das System verweigert die Verarbeitung der fehlerhaften Datei, isoliert diese und zeigt eine verständliche Fehlermeldung an, führt die restlichen Dateien des Batches jedoch fort.
+
+---
+
+## 14. Datenschutz, Security & Bereinigung
+
+Da BOS-Sprechfunk hochsensible Daten enthält, gelten kompromisslose Zero-Knowledge- und Datensparsamkeits-Prinzipien — im **lokalen Modus** unverletzlich, im **Online-Modus** unter Vorbehalt:
+
+* **Lokaler Modus (Default, `mode: "local"`):** Es verlassen keine Daten die Maschine. Alle Modelle laufen lokal auf der Hardware des Host-Systems. Dies ist der vorgeschriebene Modus für sensitive Echtdaten.
+* **Online-Modus (`mode: "online"`):** Wird der Online-Modus für STT bzw. LLM aktiviert, werden die jeweiligen Inhalte an OpenRouter übertragen:
+  - **STT online:** Vorverarbeitete Audio-Segmente (Mono 16 kHz WAV, base64) → `openrouter.ai/api/v1/audio/transcriptions`.
+  - **LLM online:** Roh-Transkripte + Ontologie + User-Kontext + Verlaufsfenster → `openrouter.ai/api/v1/chat/completions`.
+  - Vor Aktivierung ist die Vereinbarkeit mit dem Schutzbedarf der jeweiligen BOS-Daten zu prüfen. **Empfehlung:** Für sensitive Echtdaten ausschließlich lokalen Modus verwenden; Online-Modus nur für Übungs-, Test- oder synthetische Daten.
+* **Strikte Datenbereinigung:** Sobald der Benutzer in Phase 3 die Option **"Protokoll abschließen & Exportieren"** wählt und der Schreibvorgang von `output.json` und `protokoll.pdf` erfolgreich abgeschlossen wurde, muss das Backend eine automatische Bereinigungsroutine ausführen.
+* **Aktion:** Alle temporär erzeugten Audio-Fragmente, Zwischenstufen der Konvertierung sowie VAD-Schnitte im Ordner `work/` müssen mittels sicherer OS-Befehle physisch und unwiderruflich vom Speichermedium gelöscht werden. Lediglich das finale JSON, das PDF und das `errors.log` verbleiben im Dateisystem.
+
+---
+
+## 15. Test-Spezifikation (Qualitätssicherung via Pytest)
+
+Für das Projekt ist eine automatisierte Testsuite auf Basis von `pytest` vorgeschrieben. Eine Testabdeckung von mindestens 80% des Backend-Codes ist Voraussetzung für eine erfolgreiche Verifikation.
+
+### Testbereiche & Mocking-Vorgaben
+
+1. **Audio-Testing (`tests/test_audio.py`):** Überprüfung der Konvertierungsfunktionen. Test-Audio-Files (Sinustöne als Minisamples) generieren und prüfen, ob Mono, 16 kHz und das korrekte dBFS-Level nach der Verarbeitung vorliegen.
+2. **Schnittstellen-Mocking (`tests/test_pipeline.py`):** Da Whisper und Ollama externe, schwere lokale Dienste sind, müssen die Netzwerkanfragen an `http://127.0.0.1:8000/transcribe` und `http://localhost:11434/api/generate` innerhalb der Unittests mithilfe von `requests-mock` oder `unittest.mock` vollständig gemockt werden. Es sind deterministische Test-JSON-Antworten zu definieren, um die Hybrid-Segmentierungslogik und Regex-Muster isoliert zu prüfen. Die existierende Test-Suite ist gegen den **lokalen Modus** geschrieben (Default-Verifikation für `mode: "local"`). Bei einer config.yaml mit `mode: "online"` schlagen diese Tests fehl, da sie die lokalen URLs mocken — vor `pytest` muss der Modus dann temporär zurückgesetzt oder das Test-Setup um config-Override-Fixtures erweitert werden. Tests für den Online-Pfad gegen gemockte `openrouter.ai/api/v1/*`-Endpoints sind optional und können bei Bedarf ergänzt werden.
+3. **Exporter-Validierung (`tests/test_exporter.py`):** Unit-Tests, die prüfen, ob der Exporter bei fehlerhaften Eingabedaten korrekte JSON-Strukturen aufbaut und ob die PDF-Generierung ohne Layout-Überschneidungen durchläuft.
+
+---
+
+## 16. Agenten-Entwicklungsregeln (Strikte Arbeitsanweisungen)
+
+Der ausführende Coding-Agent/Klon muss sich ohne Ausnahme an folgende Verhaltensregeln halten:
+
+1. **Inkrementelles Feature-Driven Development:** Es ist verboten, das gesamte Projekt in einem einzigen Durchlauf zu schreiben. Der Agent muss kompartimentiert vorgehen. Jedes Teilfeature (z. B. 1. Audio-Ingestion-Modul, 2. STT-Client, 3. Regex-Parser, etc.) wird isoliert implementiert.
+2. **Strikter Test-Driven Git-Workflow:** - Vor der Implementierung eines Features wird die Struktur angelegt.
+* Nach dem Schreiben des Codes des Teilfeatures **müssen** sofort die dazugehörigen `pytest`-Tests geschrieben und ausgeführt werden.
+* Erst wenn alle Tests für dieses spezifische Feature fehlerfrei (`PASSED`) durchlaufen, schreibt der Agent einen Git-Commit mit einer standardisierten Nachricht (z. B. `feat: implement pydub audio normalization and silero-vad cutting`).
+
+
+3. **Automatischer Rollback-Mechanismus:** Schlagen Tests nach einer Codemodifikation oder Refactoring fehl, hat der Agent maximal **zwei (2) aufeinanderfolgende Versuche**, den Bug eigenständig zu korrigieren. Misslingt die Korrektur beim zweiten Versuch, ist der Agent verpflichtet, mittels `git checkout -- .` bzw. `git reset --hard` auf den letzten stabilen Git-Commit zurückzuspringen, den eingeschlagenen Lösungsweg zu verwerfen und einen alternativen, architektonisch sichereren Ansatz zu wählen.
