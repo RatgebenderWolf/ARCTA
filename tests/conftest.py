@@ -12,6 +12,23 @@ import pytest
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 sys.path.insert(0, str(SRC_DIR))
 
+TEST_CONFIG = Path(__file__).resolve().parent / "config_test.yaml"
+
+
+@pytest.fixture(autouse=True)
+def use_test_config(monkeypatch):
+    """Patcht CONFIG_PATH in allen Backend-Modulen auf config_test.yaml.
+
+    Dadurch laufen Tests immer mit mode=local und stabilen Einstellungen,
+    unabhaengig davon, was in config/config.yaml steht.
+    """
+    import backend.stt_client
+    import backend.llm_client
+    import backend.audio_file
+    monkeypatch.setattr(backend.stt_client, "CONFIG_PATH", TEST_CONFIG)
+    monkeypatch.setattr(backend.llm_client, "CONFIG_PATH", TEST_CONFIG)
+    monkeypatch.setattr(backend.audio_file, "CONFIG_PATH", TEST_CONFIG)
+
 
 @pytest.fixture
 def sample_rate_16k():

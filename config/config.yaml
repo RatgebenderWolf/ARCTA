@@ -5,16 +5,16 @@ system:
   session_timeout_seconds: 45.0
 
 stt_service:
-  mode: "online"                              # "local" | "online"
+  mode: "online"                               # "local" | "online"
   # Lokal (Whisper REST):
   endpoint: "http://127.0.0.1:8000/transcribe"
-  timeout_seconds: 120
+  timeout_seconds: 360
   retry_attempts: 3
   # Online (OpenRouter):
   online:
     provider: "openrouter"
     endpoint: "https://openrouter.ai/api/v1/audio/transcriptions"
-    model: "nvidia/parakeet-tdt-0.6b-v3"
+    model: "qwen/qwen3-asr-flash-2026-02-10"  #"nvidia/parakeet-tdt-0.6b-v3"
     language: "de"
     response_format: "verbose_json"
 
@@ -24,7 +24,7 @@ llm_service:
   endpoint: "http://localhost:11434/api/generate"
   model_name: "qwen3.5:9b"
   temperature: 0.0
-  max_tokens: 1024
+  max_tokens: 8192
   context_window_history_size: 5
   # Online (OpenRouter):
   online:
@@ -38,3 +38,6 @@ audio_processing:
   target_channels: 1
   normalization_dbfs: -20.0
   vad_aggressiveness: 3
+  vad_silence_ms: 800           # min. Pause (ms) zwischen Funksprüchen für Silero-VAD
+  vad_min_speech_ms: 1500       # kürzere Segmente (Squelch-Bursts) werden verworfen
+  radio_preprocessing: true     # Bandpass 300-3400 Hz + RMS-Normierung für Funkaufnahmen

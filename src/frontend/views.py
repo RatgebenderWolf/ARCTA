@@ -69,8 +69,8 @@ def _render_upload():
 
 def _process_uploaded_files():
     from backend.audio_file import preprocess_audio, segment_audio
-    from backend.stt_client import transcribe_segment
-    from backend.llm_client import refine_transcription
+    from backend.stt_client import transcribe_segment, get_effective_model_name as _stt_model_name
+    from backend.llm_client import refine_transcription, get_effective_model_name as _llm_model_name
 
     uploaded = st.session_state.get("uploaded_files", [])
     if not uploaded:
@@ -116,6 +116,26 @@ def _process_uploaded_files():
                     st.session_state.processing = False
                     return
 
+                if len(raw_text.strip()) < 5:
+                    logger.info("Segment %s chunk %d: raw_text zu kurz (%d Zeichen), LLM übersprungen.",
+                                uploaded_file.name, j, len(raw_text.strip()))
+                    tx = {
+                        "transmission_id": str(uuid.uuid4()),
+                        "source_file": uploaded_file.name,
+                        "timestamp_relative": {"start": global_start, "end": global_end},
+                        "timestamp_formatted": (
+                            f"{_fmt(chunk.start_time)} - {_fmt(chunk.end_time)}"
+                        ),
+                        "raw_text": "",
+                        "refined_text": "[Kein Text erkannt — mögliches Squelch/Rauschen]",
+                        "entities": {"sender": "UNBEKANNT", "receiver": "UNBEKANNT"},
+                        "message_type": "Meldung",
+                        "priority": "NORMAL",
+                        "context_tags": [],
+                    }
+                    transmissions.append(tx)
+                    continue
+
                 llm_result = _refine_with_context(raw_text, user_context, transmissions)
 
                 tx = {
@@ -123,7 +143,7 @@ def _process_uploaded_files():
                     "source_file": uploaded_file.name,
                     "timestamp_relative": {"start": global_start, "end": global_end},
                     "timestamp_formatted": (
-                        f"{_fmt(global_start)} - {_fmt(global_end)}"
+                        f"{_fmt(chunk.start_time)} - {_fmt(chunk.end_time)}"
                     ),
                     "raw_text": raw_text,
                     "refined_text": llm_result.get("clean_text", raw_text),
@@ -164,8 +184,8 @@ def _process_uploaded_files():
         "operation_name": "",
         "parties": parties,
         "used_models": {
-            "stt_model": "Whisper-Local-REST-Verbose",
-            "llm_model": "qwen3.5:9b",
+            "stt_model": _stt_model_name(),
+            "llm_model": _llm_model_name(),
         },
         "total_transmissions": len(transmissions),
     }

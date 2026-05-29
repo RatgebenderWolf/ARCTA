@@ -204,6 +204,12 @@ def transcribe_audio(
             pass
 
 
+def get_effective_model_name() -> str:
+    if _get_mode() == "online":
+        return _get_online_model()
+    return "Whisper-Local-REST"
+
+
 def transcribe_segment(
     audio: np.ndarray,
     sample_rate: int = 16000,
