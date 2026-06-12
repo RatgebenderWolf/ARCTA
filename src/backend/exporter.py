@@ -1,13 +1,15 @@
 """
 ARCTA - Exporter
-JSON-Export und PDF-Protokoll (ReportLab, Helvetica, DIN A4, KeepTogether-Timeline).
+JSON-Export und PDF-Protokoll (ReportLab, Helvetica, DIN A4, KeepTogether-Timeline)
+sowie Evaluierungs-JSON (LLM-Textvorhersage pro Audiodatei).
 """
 import json
 import logging
 import os
+import re
 from datetime import datetime
 from pathlib import Path
-from typing import List
+from typing import List, Optional, Tuple
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -39,6 +41,78 @@ def export_json(session_data: dict, output_path: str) -> str:
         json.dump(session_data, f, ensure_ascii=False, indent=2)
     logger.info("JSON exported to %s", output_path)
     return output_path
+
+
+# ---------------------------------------------------------------------------
+# Evaluierungs-Export (LLM-Textvorhersage pro Audiodatei)
+# ---------------------------------------------------------------------------
+
+# Wandelt die [ORIG→KORR]-Korrekturmarkierungen aus dem LLM-Prompt in den
+# korrigierten Wert um (z.B. "[Leiden→Leiben]" -> "Leiben").
+_CORRECTION_RE = re.compile(r"\[([^\[\]]*?)→([^\[\]]*?)\]")
+
+
+def strip_correction_markup(text: str) -> str:
+    """Entfernt [ORIG→KORR]-Inline-Markierungen und behält den korrigierten Text."""
+    return _CORRECTION_RE.sub(lambda m: m.group(2), text or "")
+
+
+def build_evaluation_data(
+    session_metadata: dict,
+    transmissions: List[dict],
+    source_file: str,
+    created_at: Optional[datetime] = None,
+) -> dict:
+    """Baut das Evaluierungs-Datenmodell für genau eine Audiodatei.
+
+    Das Feld ``text`` enthält den vollständigen, LLM-korrigierten Text aller
+    Funksprüche dieser Datei (ohne Korrektur-Markierungen). Leere Segmente und
+    Squelch-/Rausch-Platzhalter (raw_text leer) werden übersprungen.
+    """
+    created_at = created_at or datetime.now()
+    used_models = session_metadata.get("used_models", {})
+
+    texts: List[str] = []
+    for tx in transmissions:
+        if tx.get("source_file") != source_file:
+            continue
+        if not (tx.get("raw_text") or "").strip():
+            continue
+        clean = strip_correction_markup(tx.get("refined_text", "")).strip()
+        if clean:
+            texts.append(clean)
+
+    return {
+        "audio": source_file,
+        "text": " ".join(texts),
+        "date": session_metadata.get("date", ""),
+        "created_at": created_at.isoformat(timespec="seconds"),
+        "stt_model": used_models.get("stt_model", ""),
+        "llm_model": used_models.get("llm_model", ""),
+    }
+
+
+def evaluation_filename(source_file: str, created_at: Optional[datetime] = None) -> str:
+    """Dateiname: <audio-stem>_<YYYYMMDD>_<HHMMSS>.json."""
+    created_at = created_at or datetime.now()
+    stem = Path(source_file).stem or "audio"
+    return f"{stem}_{created_at.strftime('%Y%m%d_%H%M%S')}.json"
+
+
+def build_evaluation_export(
+    session_metadata: dict,
+    transmissions: List[dict],
+    source_file: str,
+    created_at: Optional[datetime] = None,
+) -> Tuple[str, dict]:
+    """Liefert (Dateiname, Daten) für den Evaluierungs-Export einer Audiodatei.
+
+    Verwendet einen gemeinsamen Zeitstempel für Dateiname und ``created_at``.
+    """
+    created_at = created_at or datetime.now()
+    data = build_evaluation_data(session_metadata, transmissions, source_file, created_at)
+    filename = evaluation_filename(source_file, created_at)
+    return filename, data
 
 
 def _build_styles() -> dict:

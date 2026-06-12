@@ -2,6 +2,7 @@
 ARCTA - UI Views
 Drei Pipeline-Schritte: UPLOAD (Ingestion), VALIDATION (Human-in-the-Loop), EXPORTED (Export).
 """
+import json
 import logging
 import os
 import shutil
@@ -339,9 +340,36 @@ def _render_export():
             _export_pdf(meta, transmissions)
 
     st.divider()
+    _render_evaluation_export(meta, transmissions)
+
+    st.divider()
     if st.button("Neue Sitzung starten", type="secondary"):
         _reset_session()
         st.rerun()
+
+
+def _render_evaluation_export(meta: dict, transmissions: list):
+    """Pro Audiodatei ein Evaluierungs-JSON (LLM-Textvorhersage) zum Download."""
+    from backend.exporter import build_evaluation_export
+
+    st.subheader("Evaluierungs-Export (LLM-Textvorhersage)")
+    st.caption(
+        "Pro Audiodatei: vollständiger LLM-korrigierter Text plus Metadaten "
+        "(Datum, STT-/LLM-Modell). Für die externe Evaluierung."
+    )
+
+    source_files = sorted({tx.get("source_file", "audio") for tx in transmissions})
+    for src in source_files:
+        filename, eval_data = build_evaluation_export(meta, transmissions, src)
+        content = json.dumps(eval_data, ensure_ascii=False, indent=2)
+        st.download_button(
+            label=f"⬇️ Evaluierungs-JSON: {src}",
+            data=content,
+            file_name=filename,
+            mime="application/json",
+            key=f"eval_dl_{src}",
+            use_container_width=True,
+        )
 
 
 def _export_json(meta: dict, transmissions: list):

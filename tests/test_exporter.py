@@ -4,9 +4,18 @@ Validates JSON schema (new format) and PDF generation (Helvetica, timeline layou
 """
 import json
 import os
+from datetime import datetime
 
 import pytest
-from backend.exporter import _format_timestamp, export_json, export_pdf
+from backend.exporter import (
+    _format_timestamp,
+    build_evaluation_data,
+    build_evaluation_export,
+    evaluation_filename,
+    export_json,
+    export_pdf,
+    strip_correction_markup,
+)
 
 
 @pytest.fixture
@@ -112,6 +121,98 @@ class TestJsonExport:
         with open(out, "r", encoding="utf-8") as f:
             data = json.load(f)
         assert isinstance(data, dict)
+
+
+class TestStripCorrectionMarkup:
+    def test_single_correction(self):
+        assert strip_correction_markup("Feuerwehr [Leiden→Leiben] Pöchlarn") == "Feuerwehr Leiben Pöchlarn"
+
+    def test_multiple_corrections(self):
+        out = strip_correction_markup("[florian→Florian] von [tank→Tank]")
+        assert out == "Florian von Tank"
+
+    def test_no_markup_unchanged(self):
+        assert strip_correction_markup("Florian Amstetten von Tank Leiben") == "Florian Amstetten von Tank Leiben"
+
+    def test_empty_and_none(self):
+        assert strip_correction_markup("") == ""
+        assert strip_correction_markup(None) == ""
+
+
+class TestEvaluationExport:
+    def test_text_is_full_corrected_text(self, sample_session_data):
+        data = build_evaluation_data(
+            sample_session_data["session_metadata"],
+            sample_session_data["transmissions"],
+            "einsatz_audio_part1.wav",
+        )
+        assert data["text"] == (
+            "Florian Amstetten von Tank Leiben, kommen. "
+            "Einsatzleitung von Tank Leiben, ENDE."
+        )
+
+    def test_metadata_fields(self, sample_session_data):
+        data = build_evaluation_data(
+            sample_session_data["session_metadata"],
+            sample_session_data["transmissions"],
+            "einsatz_audio_part1.wav",
+        )
+        assert data["audio"] == "einsatz_audio_part1.wav"
+        assert data["date"] == "2026-05-27"
+        assert data["stt_model"] == "Whisper-Local-REST-Verbose"
+        assert data["llm_model"] == "qwen3.5:9b"
+        assert "created_at" in data
+
+    def test_correction_markup_stripped(self):
+        meta = {"date": "2026-06-06", "used_models": {"stt_model": "s", "llm_model": "l"}}
+        txs = [{
+            "source_file": "a.wav",
+            "raw_text": "feuer werd leiden",
+            "refined_text": "[Feuer werd→Feuerwehr] [Leiden→Leiben], kommen.",
+        }]
+        data = build_evaluation_data(meta, txs, "a.wav")
+        assert data["text"] == "Feuerwehr Leiben, kommen."
+
+    def test_skips_squelch_placeholder(self):
+        meta = {"date": "2026-06-06", "used_models": {}}
+        txs = [
+            {"source_file": "a.wav", "raw_text": "", "refined_text": "[Kein Text erkannt]"},
+            {"source_file": "a.wav", "raw_text": "hier tank", "refined_text": "Hier Tank, kommen."},
+        ]
+        data = build_evaluation_data(meta, txs, "a.wav")
+        assert data["text"] == "Hier Tank, kommen."
+
+    def test_filters_by_source_file(self, sample_session_data):
+        data = build_evaluation_data(
+            sample_session_data["session_metadata"],
+            sample_session_data["transmissions"],
+            "andere_datei.wav",
+        )
+        assert data["text"] == ""
+
+    def test_filename_format(self):
+        ts = datetime(2026, 6, 6, 14, 23, 1)
+        assert evaluation_filename("Funkbeispiel_03.wav", ts) == "Funkbeispiel_03_20260606_142301.json"
+
+    def test_build_export_shares_timestamp(self, sample_session_data):
+        ts = datetime(2026, 6, 6, 9, 5, 0)
+        filename, data = build_evaluation_export(
+            sample_session_data["session_metadata"],
+            sample_session_data["transmissions"],
+            "einsatz_audio_part1.wav",
+            created_at=ts,
+        )
+        assert filename == "einsatz_audio_part1_20260606_090500.json"
+        assert data["created_at"] == "2026-06-06T09:05:00"
+
+    def test_export_is_valid_json(self, sample_session_data):
+        _, data = build_evaluation_export(
+            sample_session_data["session_metadata"],
+            sample_session_data["transmissions"],
+            "einsatz_audio_part1.wav",
+        )
+        # Muss serialisierbar sein (für st.download_button)
+        assert json.loads(json.dumps(data, ensure_ascii=False)) == data
 
 
 class TestPdfExport:
