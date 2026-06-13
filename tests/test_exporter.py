@@ -173,6 +173,24 @@ class TestEvaluationExport:
         data = build_evaluation_data(meta, txs, "a.wav")
         assert data["text"] == "Feuerwehr Leiben, kommen."
 
+    def test_text_raw_is_pure_stt_output(self):
+        meta = {"date": "2026-06-06", "used_models": {}}
+        txs = [
+            {
+                "source_file": "a.wav",
+                "raw_text": "feuer leiden",
+                "refined_text": "[Feuer leiden→Feuerwehr Leiben]",
+            },
+            {
+                "source_file": "a.wav",
+                "raw_text": "hier tank kommen",
+                "refined_text": "Hier Tank, kommen.",
+            },
+        ]
+        data = build_evaluation_data(meta, txs, "a.wav")
+        assert data["text_raw"] == "feuer leiden hier tank kommen"
+        assert data["text"] == "Feuerwehr Leiben Hier Tank, kommen."
+
     def test_skips_squelch_placeholder(self):
         meta = {"date": "2026-06-06", "used_models": {}}
         txs = [

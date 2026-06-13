@@ -53,7 +53,12 @@ _CORRECTION_RE = re.compile(r"\[([^\[\]]*?)→([^\[\]]*?)\]")
 
 
 def strip_correction_markup(text: str) -> str:
-    """Entfernt [ORIG→KORR]-Inline-Markierungen und behält den korrigierten Text."""
+    """Defensives Netz: entfernt etwaige [ORIG→KORR]-Inline-Markierungen.
+
+    Das LLM wird angewiesen, gar keine Markierungen zu erzeugen (siehe
+    ``llm_client.SYSTEM_PROMPT_TEMPLATE``). Sollte es dennoch welche liefern,
+    wird hier der korrigierte Teil behalten.
+    """
     return _CORRECTION_RE.sub(lambda m: m.group(2), text or "")
 
 
@@ -65,19 +70,25 @@ def build_evaluation_data(
 ) -> dict:
     """Baut das Evaluierungs-Datenmodell für genau eine Audiodatei.
 
-    Das Feld ``text`` enthält den vollständigen, LLM-korrigierten Text aller
-    Funksprüche dieser Datei (ohne Korrektur-Markierungen). Leere Segmente und
-    Squelch-/Rausch-Platzhalter (raw_text leer) werden übersprungen.
+    - ``text``: vollständiger, LLM-korrigierter Text aller Funksprüche dieser
+      Datei (das LLM liefert ihn bereits ohne Korrektur-Markierungen).
+    - ``text_raw``: reiner STT-Rohtext (unverändert) derselben Funksprüche.
+
+    Leere Segmente und Squelch-/Rausch-Platzhalter (raw_text leer) werden in
+    beiden Feldern übersprungen.
     """
     created_at = created_at or datetime.now()
     used_models = session_metadata.get("used_models", {})
 
     texts: List[str] = []
+    raw_texts: List[str] = []
     for tx in transmissions:
         if tx.get("source_file") != source_file:
             continue
-        if not (tx.get("raw_text") or "").strip():
+        raw = (tx.get("raw_text") or "").strip()
+        if not raw:
             continue
+        raw_texts.append(raw)
         clean = strip_correction_markup(tx.get("refined_text", "")).strip()
         if clean:
             texts.append(clean)
@@ -85,6 +96,7 @@ def build_evaluation_data(
     return {
         "audio": source_file,
         "text": " ".join(texts),
+        "text_raw": " ".join(raw_texts),
         "date": session_metadata.get("date", ""),
         "created_at": created_at.isoformat(timespec="seconds"),
         "stt_model": used_models.get("stt_model", ""),
