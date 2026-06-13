@@ -43,12 +43,16 @@ pytest tests/ --cov=src           # mit Coverage
 
 ## Externe Dienst-Abhängigkeiten
 
-Vor der Verarbeitung müssen lokal laufen:
+Im **lokalen Modus** (Default) müssen vor der Verarbeitung laufen:
 
 | Service | URL | Funktion |
 |---------|-----|---------|
 | Whisper REST | `http://127.0.0.1:8000/transcribe` | STT via CUDA (RTX 5070 Ti) |
 | Ollama | `http://localhost:11434/api/generate` | LLM (`qwen3.5:9b`) via CUDA |
+
+Optional **Online-Modus** je Service über OpenRouter (`stt_service.mode` /
+`llm_service.mode` = `"online"` in `config/config.yaml`); benötigt `OPENROUTER_API_KEY`
+in `.env`. Mischbetrieb (z. B. STT online + LLM lokal) ist erlaubt.
 
 Konfigurierbar in `config/config.yaml` oder `.env` (Vorlage: `.env.example`).
 
@@ -68,7 +72,7 @@ Audio (.wav/.opus/.mp3)
 - `audio_file.py` — Pydub-Pipeline (Mono, 16 kHz), Peak-Normalisierung, `AudioChunk`-Dataclass, Silero-VAD + Energy-Fallback, `segment_audio()` / `segment_file()`
 - `stt_client.py` — POST an Whisper; erwartet verbose Response (`segments` + `words`); wrapping falls nur `{"text":...}` zurückkommt; exponentieller Backoff (2s, 4s)
 - `llm_client.py` — exakter BOS-System-Prompt (aus requirements); Payload mit `"format":"json"`, `temperature:0.0`; JSON-Validierungsschleife (max. 2 Korrekturversuche); `UNBEKANNT`-Fallback; `split_by_keywords()` für Regex-Segmentierung (Phase 2)
-- `exporter.py` — `export_json()` (neues Schema mit `transmission_id`, `timestamp_relative`, etc.); `export_pdf()` (Helvetica, DIN A4, 15mm Rand, `KeepTogether`-Timeline)
+- `exporter.py` — `export_json()` (neues Schema mit `transmission_id`, `timestamp_relative`, etc.); `export_pdf()` (Helvetica, DIN A4, 15mm Rand, `KeepTogether`-Timeline); `build_evaluation_export()` (ein JSON pro Audiodatei mit `text_raw` = roher STT-Output und `text` = LLM-korrigierter Text, für externe Evaluierung)
 
 **Frontend** (`src/frontend/`):
 - `views.py` — Phasen-Routing, Pipeline-Orchestrierung, Self-Healing-Loop
@@ -129,6 +133,20 @@ Beide Dateien werden zur Laufzeit geladen — kein Neustart nötig bei Änderung
   "context_tags": [...]
 }
 ```
+
+**Evaluierungs-Export** (Phase 3, ein Download pro Audiodatei, `<stem>_<YYYYMMDD>_<HHMMSS>.json`):
+```json
+{
+  "audio": "Ausrückemeldung.wav",
+  "text": "Florian Melk von Tank Leiben, kommen. ...",   // LLM-korrigiert, markierungsfrei
+  "text_raw": "florian melk von tank leiben kommen ...",   // roher STT-Output
+  "date": "2026-06-13",
+  "created_at": "2026-06-13T11:00:23",
+  "stt_model": "...",
+  "llm_model": "..."
+}
+```
+Der LLM-Prompt erzeugt `clean_text`/`refined_text` ohne Korrektur-Markierungen; `exporter.strip_correction_markup()` bleibt nur als defensives Netz.
 
 ## Git-Workflow
 

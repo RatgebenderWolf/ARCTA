@@ -500,6 +500,29 @@ Die Generierung des Dokuments `protokoll.pdf` erfolgt über die Bibliothek `repo
 
 * **Seitenumbruch-Schutz:** Überschriften und Timeline-Blöcke müssen mittels `KeepTogether` vor unschönen Seitenumbrüchen (Orphan-Lines) geschützt werden.
 
+### 12.3 Evaluierungs-Export (`build_evaluation_export()`)
+
+Zusätzlich zum Protokoll erzeugt das System in Phase 3 **pro Audiodatei** ein schlankes Evaluierungs-JSON zum Download. Es dient dem externen Qualitätsvergleich gegen gelabelte Ground-Truth-Daten (z. B. Word Error Rate).
+
+* **Dateiname:** `<audio-stem>_<YYYYMMDD>_<HHMMSS>.json`.
+* **Feld `text`:** Vollständiger, LLM-korrigierter Text aller Funksprüche der Datei.
+* **Feld `text_raw`:** Reiner, unveränderter STT-Rohtext derselben Funksprüche.
+* Leere Segmente und Squelch-/Rausch-Platzhalter (`raw_text` leer) werden in beiden Feldern übersprungen.
+
+```json
+{
+  "audio": "Ausrückemeldung.wav",
+  "text": "Florian Melk von Tank Leiben, kommen. Hier Florian Melk, kommen. ...",
+  "text_raw": "florian melk von tank leiben kommen hier florian melk kommen ...",
+  "date": "2026-06-13",
+  "created_at": "2026-06-13T11:00:23",
+  "stt_model": "nvidia/parakeet-tdt-0.6b-v3",
+  "llm_model": "deepseek/deepseek-v4-flash"
+}
+```
+
+**Markierungsfreiheit:** Der LLM-Prompt (Sektion 8) gibt `clean_text` ausschließlich als fertig korrigierten Text aus — **ohne** Inline-Korrektur-Markierungen. `exporter.strip_correction_markup()` existiert nur noch als defensives Netz, falls ein Modell dennoch Klammern liefert.
+
 ---
 
 ## 13. Robustheit, Fehlerbehandlung & Logging
