@@ -73,12 +73,17 @@ def build_evaluation_data(
     - ``text``: vollständiger, LLM-korrigierter Text aller Funksprüche dieser
       Datei (das LLM liefert ihn bereits ohne Korrektur-Markierungen).
     - ``text_raw``: reiner STT-Rohtext (unverändert) derselben Funksprüche.
+    - ``user_context``: der vom Benutzer im Browser eingegebene Vorab-Kontext.
+    - ``*_runtime_seconds`` / ``*_cost_usd``: Laufzeit bzw. Kosten von STT und
+      LLM für genau diese Audiodatei (aus ``session_metadata['file_stats']``).
+      Kosten sind nur im Online-Modus verfügbar (sonst 0.0 lokal bzw. ``null``).
 
     Leere Segmente und Squelch-/Rausch-Platzhalter (raw_text leer) werden in
-    beiden Feldern übersprungen.
+    beiden Textfeldern übersprungen.
     """
     created_at = created_at or datetime.now()
     used_models = session_metadata.get("used_models", {})
+    stats = (session_metadata.get("file_stats") or {}).get(source_file, {})
 
     texts: List[str] = []
     raw_texts: List[str] = []
@@ -97,10 +102,15 @@ def build_evaluation_data(
         "audio": source_file,
         "text": " ".join(texts),
         "text_raw": " ".join(raw_texts),
+        "user_context": session_metadata.get("user_context", ""),
         "date": session_metadata.get("date", ""),
         "created_at": created_at.isoformat(timespec="seconds"),
         "stt_model": used_models.get("stt_model", ""),
         "llm_model": used_models.get("llm_model", ""),
+        "stt_runtime_seconds": stats.get("stt_runtime_seconds"),
+        "llm_runtime_seconds": stats.get("llm_runtime_seconds"),
+        "stt_cost_usd": stats.get("stt_cost_usd"),
+        "llm_cost_usd": stats.get("llm_cost_usd"),
     }
 
 

@@ -23,6 +23,26 @@ logger = logging.getLogger("arcta.llm")
 CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "config.yaml"
 ONTOLOGY_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "ontology.yaml"
 
+# Akkumulator für die Kosten eines einzelnen refine_transcription()-Aufrufs.
+# Wird pro Aufruf zurückgesetzt; sammelt die Kosten über Initial- und
+# Korrektur-Requests (nur Online-Modus liefert Kostenangaben via OpenRouter).
+_cost_state: Dict[str, Any] = {"usd": 0.0, "seen": False}
+
+
+def _reset_cost_state() -> None:
+    _cost_state["usd"] = 0.0
+    _cost_state["seen"] = False
+
+
+def _record_cost(value: Any) -> None:
+    if value is None:
+        return
+    try:
+        _cost_state["usd"] += float(value)
+        _cost_state["seen"] = True
+    except (TypeError, ValueError):
+        pass
+
 SYSTEM_PROMPT_TEMPLATE = """\
 SYSTEM:
 Du bist eine hochpräzise Analyse-Einheit für den österreichischen BOS-Sprechfunk (Feuerwehr, Rettung, Bundesheer). Deine Aufgabe ist es, einen fehlerhaften, dialektgeprägten STT-Rohtext in ein standardisiertes, strukturiertes JSON-Format zu transformieren.
@@ -218,12 +238,15 @@ def _post_openrouter(prompt: str) -> str:
         "temperature": float(cfg.get("temperature", 0.0)),
         "max_tokens": int(cfg.get("max_tokens", 1024)),
         "response_format": {"type": "json_object"},
+        # OpenRouter liefert damit die Kosten im usage-Feld der Antwort.
+        "usage": {"include": True},
     }
 
     def _do() -> Optional[str]:
         resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
         if resp.status_code == 200:
             data = resp.json()
+            _record_cost((data.get("usage") or {}).get("cost"))
             try:
                 return data["choices"][0]["message"]["content"] or ""
             except (KeyError, IndexError, TypeError):
@@ -337,7 +360,13 @@ def refine_transcription(
     previous_transmissions: Optional[List[dict]] = None,
 ) -> dict:
     prompt = _build_prompt(raw_text, user_context, previous_transmissions)
-    return _call_llm_with_validation(prompt, raw_text)
+    _reset_cost_state()
+    result = _call_llm_with_validation(prompt, raw_text)
+    if _get_mode() == "online":
+        result["cost_usd"] = _cost_state["usd"] if _cost_state["seen"] else None
+    else:
+        result["cost_usd"] = 0.0  # lokaler Modus ist kostenfrei
+    return result
 
 
 def get_effective_model_name() -> str:

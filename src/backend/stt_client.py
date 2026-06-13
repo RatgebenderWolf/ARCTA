@@ -227,7 +227,15 @@ def transcribe_segment(
             word["start"] = round(word["start"] + offset_seconds, 3)
             word["end"] = round(word["end"] + offset_seconds, 3)
 
+    # Kosten: nur im Online-Modus verfügbar (falls OpenRouter sie liefert);
+    # lokaler Modus ist kostenfrei.
+    if _get_mode() == "online":
+        cost = (data.get("usage") or {}).get("cost")
+    else:
+        cost = 0.0
+
     return {
         "raw_text": data.get("text", ""),
         "segments": data.get("segments", []),
+        "cost_usd": cost,
     }

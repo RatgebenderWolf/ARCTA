@@ -140,13 +140,18 @@ Beide Dateien werden zur Laufzeit geladen — kein Neustart nötig bei Änderung
   "audio": "Ausrückemeldung.wav",
   "text": "Florian Melk von Tank Leiben, kommen. ...",   // LLM-korrigiert, markierungsfrei
   "text_raw": "florian melk von tank leiben kommen ...",   // roher STT-Output
+  "user_context": "Verkehrsunfall A1, FF Amstetten und Leiben",  // Browser-Eingabe
   "date": "2026-06-13",
   "created_at": "2026-06-13T11:00:23",
   "stt_model": "...",
-  "llm_model": "..."
+  "llm_model": "...",
+  "stt_runtime_seconds": 3.5,    // Laufzeit STT für diese Datei
+  "llm_runtime_seconds": 12.0,   // Laufzeit LLM für diese Datei
+  "stt_cost_usd": 0.0002,        // nur Online-Modus; lokal 0.0
+  "llm_cost_usd": 0.0011         // nur Online-Modus; lokal 0.0; null falls n/a
 }
 ```
-Der LLM-Prompt erzeugt `clean_text`/`refined_text` ohne Korrektur-Markierungen; `exporter.strip_correction_markup()` bleibt nur als defensives Netz.
+Der LLM-Prompt erzeugt `clean_text`/`refined_text` ohne Korrektur-Markierungen; `exporter.strip_correction_markup()` bleibt nur als defensives Netz. Laufzeit/Kosten werden pro Datei in `session_metadata["file_stats"]` während der Verarbeitung gesammelt (`views._process_uploaded_files`); Kosten liefert nur OpenRouter (`usage.cost`).
 
 ## Git-Workflow
 

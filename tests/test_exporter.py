@@ -173,6 +173,37 @@ class TestEvaluationExport:
         data = build_evaluation_data(meta, txs, "a.wav")
         assert data["text"] == "Feuerwehr Leiben, kommen."
 
+    def test_includes_context_runtime_and_cost(self):
+        meta = {
+            "date": "2026-06-06",
+            "used_models": {},
+            "user_context": "Verkehrsunfall A1, FF Amstetten und Leiben",
+            "file_stats": {
+                "a.wav": {
+                    "stt_runtime_seconds": 3.5,
+                    "llm_runtime_seconds": 12.0,
+                    "stt_cost_usd": 0.0002,
+                    "llm_cost_usd": 0.0011,
+                }
+            },
+        }
+        txs = [{"source_file": "a.wav", "raw_text": "hier tank", "refined_text": "Hier Tank, kommen."}]
+        data = build_evaluation_data(meta, txs, "a.wav")
+        assert data["user_context"] == "Verkehrsunfall A1, FF Amstetten und Leiben"
+        assert data["stt_runtime_seconds"] == 3.5
+        assert data["llm_runtime_seconds"] == 12.0
+        assert data["stt_cost_usd"] == 0.0002
+        assert data["llm_cost_usd"] == 0.0011
+
+    def test_missing_stats_default_to_none(self):
+        # Ohne file_stats/user_context bleiben die Felder vorhanden (null/leer).
+        meta = {"date": "2026-06-06", "used_models": {}}
+        txs = [{"source_file": "a.wav", "raw_text": "hier tank", "refined_text": "Hier Tank."}]
+        data = build_evaluation_data(meta, txs, "a.wav")
+        assert data["user_context"] == ""
+        assert data["stt_runtime_seconds"] is None
+        assert data["llm_cost_usd"] is None
+
     def test_text_raw_is_pure_stt_output(self):
         meta = {"date": "2026-06-06", "used_models": {}}
         txs = [

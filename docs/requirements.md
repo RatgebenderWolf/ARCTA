@@ -507,17 +507,24 @@ Zusätzlich zum Protokoll erzeugt das System in Phase 3 **pro Audiodatei** ein s
 * **Dateiname:** `<audio-stem>_<YYYYMMDD>_<HHMMSS>.json`.
 * **Feld `text`:** Vollständiger, LLM-korrigierter Text aller Funksprüche der Datei.
 * **Feld `text_raw`:** Reiner, unveränderter STT-Rohtext derselben Funksprüche.
-* Leere Segmente und Squelch-/Rausch-Platzhalter (`raw_text` leer) werden in beiden Feldern übersprungen.
+* **Feld `user_context`:** Der vom Disponenten in Phase 1 im Browser eingegebene Vorab-Kontext.
+* **Laufzeit/Kosten je Datei:** `stt_runtime_seconds` und `llm_runtime_seconds` (Wall-Clock-Summe der jeweiligen Aufrufe für diese Datei); `stt_cost_usd` und `llm_cost_usd`. Kosten sind nur im **Online-Modus** verfügbar (OpenRouter `usage.cost`); im lokalen Modus `0.0`, bei fehlender Angabe `null`. Diese Werte werden während der Verarbeitung in `session_metadata["file_stats"]` gesammelt.
+* Leere Segmente und Squelch-/Rausch-Platzhalter (`raw_text` leer) werden in beiden Textfeldern übersprungen.
 
 ```json
 {
   "audio": "Ausrückemeldung.wav",
   "text": "Florian Melk von Tank Leiben, kommen. Hier Florian Melk, kommen. ...",
   "text_raw": "florian melk von tank leiben kommen hier florian melk kommen ...",
+  "user_context": "Verkehrsunfall A1, FF Amstetten und Leiben",
   "date": "2026-06-13",
   "created_at": "2026-06-13T11:00:23",
   "stt_model": "nvidia/parakeet-tdt-0.6b-v3",
-  "llm_model": "deepseek/deepseek-v4-flash"
+  "llm_model": "deepseek/deepseek-v4-flash",
+  "stt_runtime_seconds": 3.5,
+  "llm_runtime_seconds": 12.0,
+  "stt_cost_usd": 0.0002,
+  "llm_cost_usd": 0.0011
 }
 ```
 
