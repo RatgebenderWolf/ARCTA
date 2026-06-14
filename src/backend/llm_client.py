@@ -412,3 +412,122 @@ def correct_transmission(
         f"Bisher verfeinerter Text (zu aktualisieren): {refined_text}"
     )
     return refine_transcription(raw_text=raw_text, user_context=correction_context)
+
+
+# ---------------------------------------------------------------------------
+# Funkverkehr-Review (Gesamt-Feedback-Loop über ein abgeschlossenes Gespräch)
+# ---------------------------------------------------------------------------
+
+REVIEW_PROMPT_TEMPLATE = """\
+SYSTEM:
+Du bist eine hochpräzise Analyse-Einheit für den österreichischen BOS-Sprechfunk (Feuerwehr, Rettung, Bundesheer). Dir liegt ein VOLLSTÄNDIGER, bereits abgeschlossener Funkverkehr (Gespräch) vor — alle Funksprüche in chronologischer Reihenfolge.
+
+AUFGABE: Überprüfe den GESAMTEN Verkehr im Zusammenhang und korrigiere frühere Funksprüche rückwirkend, wenn sich aus dem späteren Verlauf neue Erkenntnisse ergeben (z.B. ein anfangs unbekannter Sender wird später namentlich genannt; ein Ortsname/Rufzeichen wird erst später eindeutig).
+
+STRIKTE REGELN:
+1. KONSISTENZ: Vereinheitliche Rufzeichen, Sender/Empfänger und Schreibweisen über den gesamten Verkehr. Übertrage später eindeutig erkannte Namen rückwirkend auf frühere "UNBEKANNT"-Einträge — aber nur, wenn der Kontext es klar hergibt.
+2. KORREKTUR: Dialekt/akustische Fehler -> fehlerfreies Hochdeutsch in BOS-Funksyntax. clean_text OHNE Korrektur-Markierungen und ohne Wort-Dopplungen. Funkrufzeichen als gesprochenen Namen behalten (nicht durch Fahrzeugtyp ersetzen).
+3. SEGMENTIERUNG: Du DARFST Funksprüche teilen (wenn mehrere Sender/Durchsagen in einem Eintrag stecken) oder zusammenführen (wenn ein Funkspruch fälschlich getrennt wurde). Bewahre die chronologische Reihenfolge.
+4. ZEITSTEMPEL: Gib für jeden resultierenden Funkspruch start_time und end_time (Sekunden als float) an, innerhalb des Verkehrs-Zeitbereichs {range_start}–{range_end}. Beim Zusammenführen den Bereich umspannen, beim Teilen sinnvoll aufteilen.
+5. NICHTS ERFINDEN: Keine Inhalte, Namen oder Rufzeichen erfinden, die der Verkehr nicht hergibt.
+6. OUTPUT: Antworte AUSSCHLIESSLICH mit validem JSON dieser Form (keine Erklärungen, kein Markdown):
+{{"transmissions": [{{"clean_text": "...", "sender": "...", "receiver": "...", "message_type": "Meldung|Befehl|Frage|Antwort|Notruf|Durchsage|Funkspruch", "priority": "NORMAL|SEHR_DRINGEND|FLASH|MAYDAY", "keywords": ["..."], "start_time": 0.0, "end_time": 0.0}}]}}
+
+ONTOLOGIE (YAML):
+{ontology_yaml}
+
+MANUELLER USER-KONTEXT:
+{user_context}
+
+FUNKVERKEHR (chronologisch):
+{conversation}"""
+
+
+def _render_conversation(transmissions: List[dict]) -> str:
+    lines = []
+    for i, tx in enumerate(transmissions, 1):
+        tr = tx.get("timestamp_relative") or {}
+        ent = tx.get("entities") or {}
+        lines.append(
+            f"[{i}] {tr.get('start', 0.0)}-{tr.get('end', 0.0)} | "
+            f"{ent.get('sender', 'UNBEKANNT')} -> {ent.get('receiver', 'UNBEKANNT')} | "
+            f"RAW: \"{tx.get('raw_text', '')}\" | BISHER: \"{tx.get('refined_text', '')}\""
+        )
+    return "\n".join(lines)
+
+
+def _review_cost() -> Optional[float]:
+    if _get_mode() == "online":
+        return _cost_state["usd"] if _cost_state["seen"] else None
+    return 0.0
+
+
+def _coerce_float(value: Any, default: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _normalize_review_item(item: dict, time_range: tuple) -> dict:
+    lo, hi = time_range
+    start = min(max(_coerce_float(item.get("start_time"), lo), lo), hi)
+    end = min(max(_coerce_float(item.get("end_time"), hi), lo), hi)
+    if end < start:
+        end = start
+    return {
+        "clean_text": (item.get("clean_text") or "").strip(),
+        "sender": item.get("sender") or "UNBEKANNT",
+        "receiver": item.get("receiver") or "UNBEKANNT",
+        "message_type": item.get("message_type") or "Meldung",
+        "priority": item.get("priority") or "NORMAL",
+        "keywords": item.get("keywords") or [],
+        "start_time": round(start, 3),
+        "end_time": round(end, 3),
+    }
+
+
+def _valid_review_item(item: Any) -> bool:
+    required = {"clean_text", "sender", "receiver", "message_type", "priority"}
+    return isinstance(item, dict) and required.issubset(item.keys()) and bool((item.get("clean_text") or "").strip())
+
+
+def review_conversation(transmissions: List[dict], user_context: str = "") -> dict:
+    """Prüft einen vollständigen Funkverkehr gesamthaft erneut.
+
+    Rückgabe: ``{"transmissions": [...] | None, "cost_usd": float|None}``.
+    Bei ungültiger/fehlender LLM-Antwort ist ``transmissions`` None — der Aufrufer
+    behält dann die ursprünglichen Funksprüche.
+    """
+    content = [tx for tx in transmissions if (tx.get("raw_text") or "").strip()]
+    if not content:
+        return {"transmissions": None, "cost_usd": 0.0}
+
+    ontology_yaml = yaml.dump(_load_ontology(), allow_unicode=True, default_flow_style=False)
+    starts = [float((tx.get("timestamp_relative") or {}).get("start", 0.0)) for tx in content]
+    ends = [float((tx.get("timestamp_relative") or {}).get("end", 0.0)) for tx in content]
+    time_range = (min(starts), max(ends))
+
+    prompt = REVIEW_PROMPT_TEMPLATE.format(
+        ontology_yaml=ontology_yaml,
+        user_context=user_context or "Kein zusätzlicher Kontext.",
+        conversation=_render_conversation(content),
+        range_start=time_range[0],
+        range_end=time_range[1],
+    )
+
+    _reset_cost_state()
+    try:
+        response_text = _http_post(prompt)
+    except RuntimeError as e:
+        logger.warning("Conversation review failed (HTTP): %s", e)
+        return {"transmissions": None, "cost_usd": _review_cost()}
+
+    parsed = _parse_llm_json(response_text)
+    items = parsed.get("transmissions") if isinstance(parsed, dict) else None
+    if not isinstance(items, list) or not items or not all(_valid_review_item(it) for it in items):
+        logger.warning("Conversation review returned invalid schema; keeping originals.")
+        return {"transmissions": None, "cost_usd": _review_cost()}
+
+    cleaned = [_normalize_review_item(it, time_range) for it in items]
+    return {"transmissions": cleaned, "cost_usd": _review_cost()}

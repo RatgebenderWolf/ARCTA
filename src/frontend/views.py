@@ -13,11 +13,23 @@ from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
+import yaml
 
 from frontend.components import render_metadata_form, render_transmission_table
 
 WORK_DIR = Path(__file__).resolve().parent.parent.parent / "work"
+CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "config.yaml"
 logger = logging.getLogger("arcta.views")
+
+
+def _get_session_timeout() -> float:
+    """Liest system.session_timeout_seconds aus config.yaml (Default 45s)."""
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+        return float(cfg.get("system", {}).get("session_timeout_seconds", 45.0))
+    except Exception:
+        return 45.0
 
 
 def _log_error(message: str):
@@ -241,6 +253,11 @@ def _process_uploaded_files():
             f"LLM {stats['llm_runtime_seconds']}s{_cost_hint}"
         )
 
+    # Funkverkehr-Gruppierung + Gesamt-Review (Feedback-Loop über jedes Gespräch)
+    if transmissions:
+        status_box.update(label="Funkverkehr-Review…")
+        transmissions = _review_conversations(transmissions, user_context, file_stats, status_box)
+
     parties = sorted({
         p
         for tx in transmissions
@@ -266,6 +283,109 @@ def _process_uploaded_files():
 
     status_box.update(label="Verarbeitung abgeschlossen ✅", state="complete", expanded=False)
     st.rerun()
+
+
+def _dominant_source(transmissions: list) -> str:
+    """Häufigste source_file in einer Gruppe (für zusammengeführte Funksprüche)."""
+    counts: dict = {}
+    for tx in transmissions:
+        src = tx.get("source_file", "audio")
+        counts[src] = counts.get(src, 0) + 1
+    return max(counts, key=counts.get) if counts else "audio"
+
+
+def _assign_raw_by_overlap(reviewed_items: list, content: list) -> dict:
+    """Ordnet jeden Quell-Funkspruch dem Review-Eintrag mit größter Zeitüberlappung
+    zu, damit der STT-Rohtext (text_raw) exakt einmal erhalten bleibt."""
+    raws: dict = {id(it): [] for it in reviewed_items}
+    for seg in content:
+        tr = seg.get("timestamp_relative") or {}
+        ss, se = float(tr.get("start", 0.0)), float(tr.get("end", 0.0))
+        best, best_ov = None, None
+        for it in reviewed_items:
+            ov = min(se, it["end_time"]) - max(ss, it["start_time"])
+            if best_ov is None or ov > best_ov:
+                best, best_ov = it, ov
+        if best is not None and (seg.get("raw_text") or "").strip():
+            raws[id(best)].append(seg["raw_text"])
+    return raws
+
+
+def _build_reviewed_transmissions(reviewed: list, content: list, session_id: str) -> list:
+    src = _dominant_source(content)
+    raws = _assign_raw_by_overlap(reviewed, content)
+    out = []
+    for it in reviewed:
+        s, e = it["start_time"], it["end_time"]
+        out.append({
+            "transmission_id": str(uuid.uuid4()),
+            "source_file": src,
+            "session_id": session_id,
+            "timestamp_relative": {"start": s, "end": e},
+            "timestamp_formatted": f"{_fmt(s)} - {_fmt(e)}",
+            "raw_text": " ".join(raws[id(it)]),
+            "refined_text": it["clean_text"],
+            "entities": {"sender": it["sender"], "receiver": it["receiver"]},
+            "message_type": it["message_type"],
+            "priority": it["priority"],
+            "context_tags": it["keywords"],
+        })
+    return out
+
+
+def _review_conversations(transmissions: list, user_context: str,
+                          file_stats: dict, status_box) -> list:
+    """Gruppiert die Funksprüche in Funkverkehre und lässt jeden abgeschlossenen
+    Verkehr gesamthaft vom LLM erneut prüfen (Feedback-Loop)."""
+    from backend.conversation import group_into_conversations
+    from backend.llm_client import review_conversation
+
+    groups = group_into_conversations(transmissions, _get_session_timeout())
+    status_box.write(f"🧩 {len(groups)} Funkverkehr(e) erkannt — Gesamt-Review läuft…")
+
+    result: list = []
+    for gi, group in enumerate(groups, 1):
+        session_id = str(uuid.uuid4())
+        content = [tx for tx in group if (tx.get("raw_text") or "").strip()]
+        squelch = [tx for tx in group if not (tx.get("raw_text") or "").strip()]
+
+        # Zu kleine Verkehre nicht erneut prüfen — nur Session-Zuordnung setzen.
+        if len(content) < 2:
+            for tx in group:
+                tx["session_id"] = session_id
+            result.extend(group)
+            continue
+
+        status_box.write(f"🔁 Funkverkehr {gi}/{len(groups)}: {len(content)} Funksprüche werden gesamthaft geprüft…")
+        t0 = time.perf_counter()
+        rev = review_conversation(content, user_context)
+        dt = time.perf_counter() - t0
+
+        src = _dominant_source(content)
+        if src in file_stats:
+            file_stats[src]["llm_runtime_seconds"] = round(
+                file_stats[src].get("llm_runtime_seconds", 0.0) + dt, 2)
+            file_stats[src]["llm_cost_usd"] = _add_cost(
+                file_stats[src].get("llm_cost_usd"), rev.get("cost_usd"))
+            if file_stats[src]["llm_cost_usd"] is not None:
+                file_stats[src]["llm_cost_usd"] = round(file_stats[src]["llm_cost_usd"], 6)
+
+        reviewed = rev.get("transmissions")
+        if not reviewed:
+            for tx in group:
+                tx["session_id"] = session_id
+            result.extend(group)
+            status_box.write(f"⚠️ Funkverkehr {gi}: Review ohne Ergebnis — Originale behalten.")
+            continue
+
+        new_txs = _build_reviewed_transmissions(reviewed, content, session_id)
+        for tx in squelch:
+            tx["session_id"] = session_id
+        merged = sorted(new_txs + squelch, key=lambda t: t["timestamp_relative"]["start"])
+        result.extend(merged)
+        status_box.write(f"✅ Funkverkehr {gi}: {len(content)} → {len(new_txs)} Funksprüche nach Review.")
+
+    return result
 
 
 def _refine_with_context(raw_text: str, user_context: str, history: list) -> dict:

@@ -23,6 +23,8 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
 - 📝 **Speech-to-Text** via lokaler Whisper-REST-Instanz oder OpenRouter (online)
 - 🧩 **Dreistufige Hybrid-Segmentierung:** Whisper-Zeitblöcke → BOS-Regex-Muster →
   semantische LLM-Konsolidierung
+- 🔁 **Funkverkehr-Review:** Gruppierung zusammengehöriger Funksprüche (ENDE/Timeout)
+  und automatischer LLM-Gesamt-Review je Gespräch (korrigiert frühere Funksprüche rückwirkend)
 - 🤖 **LLM-Veredelung** via Ollama (lokal) oder OpenRouter: Dialektkorrektur,
   Sender/Empfänger-Erkennung, Klassifikation (Nachrichtentyp & Priorität)
 - 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing
@@ -41,6 +43,7 @@ Audio (.wav/.opus/.mp3)
   → transcribe_segment()   # STT (Whisper REST / OpenRouter) → Verbose-JSON
   → Regex-Splitting        # BOS-Endkennwörter aus config/ontology/regeln.yaml
   → refine_transcription() # LLM (Ollama / OpenRouter): Korrektur, Entitäten, JSON
+  → Funkverkehr-Review     # Gruppierung (ENDE/Timeout) + LLM-Gesamt-Review je Gespräch
   → Human-in-the-Loop      # Validierung & Self-Healing in der Streamlit-UI
   → Export                 # output.json + protokoll.pdf (+ Evaluierungs-JSON)
 ```

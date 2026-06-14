@@ -16,7 +16,10 @@ Online-Modus über OpenRouter aktiviert werden.
   Backoff-Retry
 - **llm_client.py:** REST-Client für LLM-Veredelung — lokal (Ollama) oder online
   (OpenRouter); gemeinsamer Prompt-Aufbau, JSON-Validierungs-/Korrektur-Loop,
-  `UNBEKANNT`-Fallback, Regex-Segmentierung (`split_by_keywords()`)
+  `UNBEKANNT`-Fallback, Regex-Segmentierung (`split_by_keywords()`),
+  Funkverkehr-Gesamt-Review (`review_conversation()`)
+- **conversation.py:** Gruppierung der Funksprüche in Funkverkehre
+  (`group_into_conversations()` per ENDE-Keyword / Zeit-Timeout)
 - **exporter.py:** JSON-Export (`output.json`), PDF-Protokoll (ReportLab) und
   Evaluierungs-Export (ein JSON pro Audiodatei mit Roh- und korrigiertem Text)
 
@@ -28,7 +31,8 @@ Online-Modus über OpenRouter aktiviert werden.
 ## Datenfluss
 ```
 Audio (Datei) → Vorverarbeitung/VAD → STT (Whisper/OpenRouter)
-  → Regex-Segmentierung → LLM-Veredelung (Ollama/OpenRouter)
+  → Regex-Segmentierung → LLM-Veredelung (Ollama/OpenRouter) je Chunk
+  → Funkverkehr-Gruppierung (ENDE/Timeout) → LLM-Gesamt-Review je Verkehr
   → Human-in-the-Loop (Streamlit) → Export (JSON/PDF + Evaluierungs-JSON)
 ```
 

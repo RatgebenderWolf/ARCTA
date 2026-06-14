@@ -181,10 +181,23 @@ Ein **Funkverkehr** beschreibt eine in sich geschlossene Konversation (z. B. ein
 * **Beginn:** Erster erkannter Funkspruch der Session oder nach einer expliziten `ENDE`-Meldung des vorherigen Funkverkehrs.
 * **Ende-Kriterien:**
 1. Das explizite Auftreten des Keywords `ENDE` im veredelten Text.
-2. Ein konfigurierbarer Timeout (Parameter `session_timeout_seconds` in `config.yaml`, Default: `45.0 Sekunden`) ohne jegliche relevante Sprachaktivität.
+2. Ein konfigurierbarer Timeout (Parameter `system.session_timeout_seconds` in `config.yaml`, Default: `45.0 Sekunden`) ohne jegliche relevante Sprachaktivität.
 3. Die explizite semantische Klassifizierung des LLMs, dass ein Thema formal abgeschlossen wurde.
 
+### 7.1 Implementierung (`backend/conversation.py`)
 
+`group_into_conversations(transmissions, timeout_seconds)` fasst die chronologische Funkspruch-Liste in Funkverkehre zusammen: Ein neuer Verkehr beginnt, wenn der vorherige Funkspruch `ENDE` enthält (`ends_conversation()`) **oder** die zeitliche Lücke zum nächsten Funkspruch (aus `timestamp_relative`) größer als `session_timeout_seconds` ist. Jeder Funkspruch erhält eine `session_id` (Funkverkehr-Zuordnung).
+
+### 7.2 Funkverkehr-Gesamt-Review (Feedback-Loop, `llm_client.review_conversation()`)
+
+Nachdem ein Funkverkehr als abgeschlossen erkannt wurde, wird er **gesamthaft** ein zweites Mal an das LLM übergeben. Das LLM sieht alle Funksprüche im Zusammenhang und korrigiert frühere **rückwirkend**, wenn sich später neue Erkenntnisse ergeben (z. B. ein anfangs `UNBEKANNT`-er Sender wird später namentlich genannt, eine Schreibweise wird vereinheitlicht). Der Review **darf Funksprüche teilen oder zusammenführen** (echte semantische Re-Segmentierung) und vergibt für jedes Ergebnis `start_time`/`end_time` innerhalb des Verkehrs-Zeitbereichs.
+
+* Läuft **automatisch** im Anschluss an die Einzel-Veredelung (Teil von „Verarbeitung starten"), nur für Verkehre mit ≥ 2 inhaltlichen Funksprüchen.
+* Defensiv: Liefert das LLM ungültiges/leeres JSON, bleiben die ursprünglichen Funksprüche unverändert erhalten.
+* Der STT-Rohtext (`raw_text`) wird bei Teilung/Zusammenführung per Zeit-Überlappung den neuen Funksprüchen zugeordnet, sodass `text_raw` im Evaluierungs-Export vollständig bleibt.
+* Laufzeit/Kosten des Reviews werden der jeweiligen Audiodatei in `session_metadata['file_stats']` zugerechnet.
+
+Abzugrenzen vom **manuellen** Self-Healing-Loop (Phase 2, §11): Dieser wird vom Benutzer nach manuellen Korrekturen ausgelöst; der hier beschriebene Review läuft automatisch nach Abschluss eines Verkehrs.
 
 ---
 

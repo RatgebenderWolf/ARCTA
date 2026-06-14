@@ -64,14 +64,17 @@ Audio (.wav/.opus/.mp3)
   → segment_audio()        # Silero-VAD (ONNX/CUDA), Fallback: Energy-VAD
   → transcribe_segment()   # POST Whisper → Verbose JSON mit Segment-Timestamps
   → Regex-Splitting        # Phase-2: BOS-Endkennwörter aus config/ontology/regeln.yaml
-  → refine_transcription() # LLM Ollama: Dialektkorrektur, Sender/Empfänger, JSON
+  → refine_transcription() # LLM: Dialektkorrektur, Sender/Empfänger, JSON (pro Chunk)
+  → group_into_conversations() + review_conversation()
+                           # Funkverkehr-Gruppierung (ENDE/Timeout) + LLM-Gesamt-Review je Gespräch
   → Export (JSON + PDF)
 ```
 
 **Backend-Module** (`src/backend/`):
 - `audio_file.py` — Pydub-Pipeline (Mono, 16 kHz), Peak-Normalisierung, `AudioChunk`-Dataclass, Silero-VAD + Energy-Fallback, `segment_audio()` / `segment_file()`
 - `stt_client.py` — POST an Whisper; erwartet verbose Response (`segments` + `words`); wrapping falls nur `{"text":...}` zurückkommt; exponentieller Backoff (2s, 4s)
-- `llm_client.py` — exakter BOS-System-Prompt (aus requirements); Payload mit `"format":"json"`, `temperature:0.0`; JSON-Validierungsschleife (max. 2 Korrekturversuche); `UNBEKANNT`-Fallback; `split_by_keywords()` für Regex-Segmentierung (Phase 2)
+- `llm_client.py` — exakter BOS-System-Prompt (aus requirements); Payload mit `"format":"json"`, `temperature:0.0`; JSON-Validierungsschleife (max. 2 Korrekturversuche); `UNBEKANNT`-Fallback; `split_by_keywords()` für Regex-Segmentierung (Phase 2); `review_conversation()` für den Funkverkehr-Gesamt-Review (darf Funksprüche teilen/zusammenführen, korrigiert rückwirkend)
+- `conversation.py` — `group_into_conversations()` (Gruppierung in Funkverkehre per ENDE-Keyword / Zeit-Timeout) + `ends_conversation()`
 - `exporter.py` — `export_json()` (neues Schema mit `transmission_id`, `timestamp_relative`, etc.); `export_pdf()` (Helvetica, DIN A4, 15mm Rand, `KeepTogether`-Timeline); `build_evaluation_export()` (ein JSON pro Audiodatei mit `text_raw` = roher STT-Output und `text` = LLM-korrigierter Text, für externe Evaluierung)
 
 **Frontend** (`src/frontend/`):
@@ -87,7 +90,7 @@ Streamlit führt das Skript bei jeder Interaktion neu aus. **Alle Zustände müs
 State-Keys (aktuelle Version):
 - `pipeline_step`: `"UPLOAD"` | `"VALIDATION"` | `"EXPORTED"`
 - `user_context`: Freitext-Kontext des Disponenten
-- `transmissions_data`: Liste der verarbeiteten Transmission-Dicts (neues Schema)
+- `transmissions_data`: Liste der verarbeiteten Transmission-Dicts (neues Schema; jeder Eintrag trägt eine `session_id` = Funkverkehr-Zuordnung)
 - `session_metadata`: Globale Einsatz-Metadaten
 - `uploaded_files`, `processing`
 
