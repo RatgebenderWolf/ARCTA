@@ -1,0 +1,67 @@
+# ARCTA Ontologie — Allgemeine Funk-/BOS-Terminologie (überregional, FW-Domäne)
+# Quelle: ontologie.md (Fahrzeug-/Funktionstabelle) + NÖ Funksprechordnung §5, §6.1
+version: "1.0"
+scope: "Feuerwehr-/BOS-Terminologie (Österreich)"
+
+# Funkrufnamen werden grundsätzlich als gesprochener Name beibehalten
+# (z.B. "Tank Leiben"), NICHT durch den Fahrzeugtyp ersetzt.
+naming_scheme: >-
+  Funkrufzeichen = Funkrufname + Ortsbezeichnung (z.B. "Tank Leiben",
+  "Leiter Hollabrunn", "Kommando Lunz"). Handfunkgeräte: Anton/Berta/Cäsar +
+  Ort. Bezirksfeuerwehrkommandant: "Konrad" + Bezirksnummer. Alarmzentralen:
+  "Florian" + Abschnitts-/Bezirksbezeichnung.
+
+# Fahrzeug-Funkrufzeichen: gesprochenes Rufzeichen -> Bedeutung + Abkürzungen.
+# Dient nur als Referenz zur Normalisierung; der gesprochene Name bleibt im Text.
+vehicle_callsigns:
+  Florian:  { bedeutung: "Fixstation / Alarmzentrale" }
+  Kommando: { bedeutung: "Kommandofahrzeug", abk: ["KDOF"] }
+  Tank:     { bedeutung: "(Groß-)Tanklöschfahrzeug", abk: ["SLF", "TLF", "TLF 4000", "TLF-B", "GTLF", "ULF", "RLF"] }
+  Pumpe:    { bedeutung: "Klein-/Löschfahrzeug", abk: ["KLF", "KLFL", "LF", "LF-B", "LFB A1", "LFB A2", "LFA", "LFA-B", "LFA-L"] }
+  Schlauch: { bedeutung: "Schlauchfahrzeug", abk: ["SF"] }
+  Rüst:     { bedeutung: "Rüstfahrzeug", abk: ["KRF", "KRFL", "SRF"] }
+  Leiter:   { bedeutung: "Drehleiter mit Korb", abk: ["DLK"] }
+  Hub:      { bedeutung: "Teleskopmastbühne", abk: ["TMB"] }
+  WLF:      { bedeutung: "Wechselladefahrzeug", abk: ["WLF K1", "WLF K2"] }
+  MTF:      { bedeutung: "Mannschaftstransportfahrzeug", abk: ["MTFL"] }
+  Last:     { bedeutung: "Logistikfahrzeug", abk: ["LAST", "LAST-KS"] }
+  Atem:     { bedeutung: "Atemschutzfahrzeug", abk: ["ASF"] }
+  Öl:       { bedeutung: "Öleinsatzfahrzeug", abk: ["OEF"] }
+  Tauch:    { bedeutung: "Tauchdienstfahrzeug", abk: ["TF"] }
+  GSF:      { bedeutung: "Gefährliche-Stoffe-Fahrzeug" }
+  Kran:     { bedeutung: "Kranfahrzeug", abk: ["KF"] }
+  ELF:      { bedeutung: "Einsatzleitfahrzeug" }
+  A-Boot:   { bedeutung: "Arbeitsboot", abk: ["ABoot"] }
+  FRB:      { bedeutung: "Feuerwehrrettungsboot" }
+  Rettungsboot: { bedeutung: "Rettungsboot", abk: ["RB"] }
+  Krad:     { bedeutung: "Motorrad" }
+
+# Personen-/Funktions-Rufzeichen (können mit Ortsbezeichnung kombiniert werden)
+functions:
+  - "Einsatzleitung"
+  - "Einsatzleiter"
+  - "Kommandant"
+  - "Lotse"
+  - "Maschinist"
+  - "Melder"
+  - "Atemschutz"
+  - "Atemschutzsammelplatz"
+  - "Abschnitt"
+
+# Organisationsübergreifende Rufnamen — helfen bei der Sender/Empfänger-Zuordnung
+cross_org_callsigns:
+  Äskulap: "Rotes Kreuz (Fahrzeuge, NAW/NEF)"
+  ASB: "Arbeiter-Samariter-Bund"
+  Akkon: "Johanniter-Unfall-Hilfe"
+  Leo: "Rettungsleitstelle Notruf 144"
+  Christophorus: "ÖAMTC-Notarzthubschrauber (+ Nummer, z.B. C2 Krems)"
+  RAX: "Polizei-Landesleitzentrale"
+  "Rax Alpin 1": "Leiter der Alpinpolizei"
+
+# Dialekt-/STT-Fehler -> Hochdeutsch. Nur Wörter normalisieren, die im Rohtext
+# vorkommen — nichts erfinden. Liste bei Bedarf erweitern.
+synonyms:
+  florian: "Florian"
+  tank: "Tank"
+  pumpe: "Pumpe"
+  kommen: "kommen"

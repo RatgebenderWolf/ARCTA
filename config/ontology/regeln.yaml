@@ -1,0 +1,121 @@
+# ARCTA Ontologie — Funkregeln & Funktionswörter (BOS-weit, stabil)
+# Quelle: NÖ Funksprechordnung (BOS Austria), §3.2.2, §3.4, §3.5
+version: "1.0"
+scope: "BOS-Funkregeln (Österreich / NÖ)"
+
+# Steuer-/Funktionswörter ("Textbausteine"). action steuert die Session-Logik,
+# set_priority überschreibt die Priorität.
+keywords:
+  KOMMEN:
+    meaning: "Aufforderung an die Gegenstelle zu antworten; Gespräch bleibt offen"
+    action: "STAY_OPEN"
+  ENDE:
+    meaning: "Funkgespräch formal beendet"
+    action: "FORCE_CLOSE"
+  VERSTANDEN:
+    meaning: "Empfangsbestätigung"
+    action: "NONE"
+  WARTEN:
+    meaning: "Gegenstelle soll kurz unterbrechen und auf Fortsetzung warten"
+    action: "PAUSE_SESSION"
+  "WARTEN ENDE":
+    meaning: "Kurzzeitige Unterbrechung, Sprechgruppe blockiert"
+    action: "PAUSE_SESSION"
+  HIER:
+    meaning: "Kennzeichnet die sendende Funkstelle"
+    action: "MARK_SENDER"
+  VON:
+    meaning: "Trennt Empfänger VON Sender (EMPFÄNGER von SENDER)"
+    action: "SPLIT_PARTIES"
+  DURCHSAGE:
+    meaning: "Sammelruf/Durchsage an alle Funkstellen"
+    action: "NONE"
+  "FRAGE SCHREIBBEREIT":
+    meaning: "Fordert die Gegenstelle auf, sich schreibbereit zu machen"
+    action: "NONE"
+  "FRAGE STANDORT":
+    meaning: "Fordert die Gegenstelle zur Bekanntgabe des Standorts auf"
+    action: "NONE"
+  "FALSCH VERSTANDEN, ICH WIEDERHOLE":
+    meaning: "Eine Nachricht wurde falsch verstanden und wird wiederholt"
+    action: "NONE"
+  "ICH BUCHSTABIERE":
+    meaning: "Es folgen einzelne Buchstaben (Buchstabieralphabet) zum Zusammensetzen"
+    action: "SPELLING"
+  "ACHTUNG SPRUCH":
+    meaning: "Wörtlich mitzuschreibender Funkspruch folgt"
+    action: "NONE"
+  "ACHTUNG WICHTIGE MELDUNG":
+    meaning: "Unterbrechung des laufenden Gesprächs bei Gefahr in Verzug"
+    action: "PRIORITY_OVERRIDE"
+    set_priority: "SEHR_DRINGEND"
+  MAYDAY:
+    meaning: "Akute Lebensgefahr / Notfallmeldung"
+    action: "PRIORITY_OVERRIDE"
+    set_priority: "MAYDAY"
+  FLASH:
+    meaning: "Höchste einsatztaktische Priorität"
+    action: "PRIORITY_OVERRIDE"
+    set_priority: "FLASH"
+
+message_types:
+  - "Meldung"
+  - "Befehl"
+  - "Frage"
+  - "Antwort"
+  - "Notruf"
+  - "Durchsage"
+  - "Funkspruch"
+
+priorities:
+  - "NORMAL"
+  - "SEHR_DRINGEND"
+  - "FLASH"
+  - "MAYDAY"
+
+# Muster zur Sender-/Empfänger-Erkennung (case-insensitive angewandt)
+patterns:
+  - "(?P<receiver>.+) VON (?P<sender>.+)"
+  - "HIER (?P<sender>[^,.]+)"
+  - "ALLE VON (?P<sender>[^,.]+)"
+
+# Österreichisches Buchstabieralphabet — zum Rekonstruieren buchstabierter Wörter
+phonetic_alphabet:
+  A: "Anton"
+  Ä: "Ärger"
+  B: "Berta"
+  C: "Cäsar"
+  D: "Dora"
+  E: "Emil"
+  F: "Friedrich"
+  G: "Gustav"
+  H: "Heinrich"
+  I: "Ida"
+  J: "Julius"
+  K: "Konrad"
+  L: "Ludwig"
+  M: "Martha"
+  N: "Nordpol"
+  O: "Otto"
+  Ö: "Österreich"
+  P: "Paula"
+  Q: "Quelle"
+  R: "Richard"
+  S: "Siegfried"
+  Sch: "Schule"
+  T: "Theodor"
+  U: "Ulrich"
+  Ü: "Übel"
+  V: "Viktor"
+  W: "Wilhelm"
+  X: "Xaver"
+  Y: "Ypsilon"
+  Z: "Zürich"
+  ß: "scharfes s"
+
+# Regeln für buchstabierte Wörter und Zahlen
+spelling_rules:
+  - "Buchstabierte Wörter folgen nach 'ich buchstabiere' als Einzelbuchstaben → zum Wort zusammensetzen."
+  - "Doppelte Buchstaben werden durch 'nochmals' getrennt (z.B. 'Gustav nochmals Gustav' = gg)."
+  - "Bei Ziffern wird 'Zwo' statt 'Zwei' gesprochen → als 2 interpretieren."
+  - "Längere Zahlen werden zuerst als Zahl, dann ziffernweise zerlegt durchgegeben."

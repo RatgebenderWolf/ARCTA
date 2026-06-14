@@ -63,7 +63,7 @@ Audio (.wav/.opus/.mp3)
   → preprocess_audio()     # pydub: Mono, 16 kHz, Peak-Norm −20 dBFS
   → segment_audio()        # Silero-VAD (ONNX/CUDA), Fallback: Energy-VAD
   → transcribe_segment()   # POST Whisper → Verbose JSON mit Segment-Timestamps
-  → Regex-Splitting        # Phase-2: BOS-Endkennwörter aus ontology.yaml
+  → Regex-Splitting        # Phase-2: BOS-Endkennwörter aus config/ontology/regeln.yaml
   → refine_transcription() # LLM Ollama: Dialektkorrektur, Sender/Empfänger, JSON
   → Export (JSON + PDF)
 ```
@@ -112,9 +112,12 @@ Das LLM gibt zurück (validated in `llm_client._validate_schema()`):
 ## Konfiguration
 
 - `config/config.yaml` — `session_timeout_seconds`, `stt_service.*`, `llm_service.*`, `audio_processing.*`
-- `config/ontology.yaml` — `roles`, `keywords` (mit `meaning`/`action`), `message_types`, `priorities`, `patterns`
+- `config/ontology/` — auf drei Dateien aufgeteilt:
+  - `regeln.yaml` — Funkregeln/Funktionswörter: `keywords` (`meaning`/`action`/`set_priority`), `message_types`, `priorities`, `patterns`, `phonetic_alphabet`, `spelling_rules`
+  - `funkbegriffe.yaml` — überregionale FW-Terminologie: `vehicle_callsigns`, `functions`, `cross_org_callsigns`, `synonyms`, `naming_scheme`
+  - `lokal.yaml` — Einsatzraum-spezifisch: `feuerwehren` (Ortsnamen), `organizations`, `bezirk`
 
-Beide Dateien werden zur Laufzeit geladen — kein Neustart nötig bei Änderungen.
+`_load_ontology()` merged alle `*.yaml` aus `config/ontology/` zu einem nach Dateiname gruppierten Dict (`{"regeln":…, "funkbegriffe":…, "lokal":…}`); Fallback auf alte Einzeldatei `config/ontology.yaml`. `split_by_keywords()` nutzt `_get_keywords()` (sucht in `regeln`, dann flach). Alle Dateien werden zur Laufzeit geladen — kein Neustart nötig.
 
 ## Export-Datenmodell
 

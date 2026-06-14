@@ -21,7 +21,10 @@ import yaml
 logger = logging.getLogger("arcta.llm")
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "config.yaml"
-ONTOLOGY_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "ontology.yaml"
+# Ontologie ist auf mehrere Dateien aufgeteilt (regeln/funkbegriffe/lokal).
+# Fallback auf die alte Einzeldatei, falls das Verzeichnis fehlt.
+ONTOLOGY_DIR = Path(__file__).resolve().parent.parent.parent / "config" / "ontology"
+LEGACY_ONTOLOGY_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "ontology.yaml"
 
 # Akkumulator für die Kosten eines einzelnen refine_transcription()-Aufrufs.
 # Wird pro Aufruf zurückgesetzt; sammelt die Kosten über Initial- und
@@ -49,7 +52,7 @@ Du bist eine hochpräzise Analyse-Einheit für den österreichischen BOS-Sprechf
 
 STRIKTE REGELN:
 1. KORREKTUR & VOLLSTÄNDIGKEIT: Transformiere Dialektausdrücke und akustische Fehler in fehlerfreies Hochdeutsch unter strikter Einhaltung der BOS-Funksyntax (z.B. "florian amstetten von tank leiben" -> "Florian Amstetten von Tank Leiben"). Behalte dabei den GESAMTEN inhaltlichen Gehalt des Rohtexts — kürze NICHT. Offensichtliche STT-Artefakte (unverständliche Silben, Fremdsprachen-Rauschen am Satzende) dürfen entfernt werden. Gib in clean_text AUSSCHLIESSLICH den fertig korrigierten Text aus — KEINE Korrektur-Markierungen, Klammern oder Hinweise auf das ursprüngliche Wort, und schreibe ein korrigiertes Wort NICHT doppelt. WICHTIG: Ist der Rohtext leer oder kürzer als 3 Wörter, setze clean_text auf einen leeren String und sender/receiver auf "UNBEKANNT" — erfinde NICHTS.
-2. ONTOLOGIE NUR ALS KORREKTUR-REFERENZ: Die bereitgestellte ONTOLOGIE dient ausschließlich dazu, bereits im Rohtext vorhandene Wörter zu normalisieren (z.B. "florian" → "Florian", "tank" → "Tank"). Erfinde KEINE Inhalte, Namen oder Rufzeichen, die nicht im Rohtext stehen — auch wenn die ONTOLOGIE passende Rollen enthält.
+2. ONTOLOGIE NUR ALS KORREKTUR-REFERENZ: Die bereitgestellte ONTOLOGIE dient ausschließlich dazu, bereits im Rohtext vorhandene Wörter zu normalisieren (z.B. "florian" → "Florian", "tank" → "Tank"). Sie ist in Abschnitte gegliedert: 'regeln' (Funkregeln, Steuerwörter, Buchstabieralphabet), 'funkbegriffe' (überregionale Fahrzeug-/Funktions-Rufzeichen, Dialekt-Synonyme) und 'lokal' (ortsspezifische Eigennamen: Feuerwehren, Orte, Organisationen des Einsatzraums). Nutze 'lokal' zur korrekten Schreibweise von Ortsbezeichnungen in Funkrufzeichen (z.B. "tank leiding" → "Tank Leiben"). Behalte Funkrufzeichen als gesprochenen Namen ("Tank Leiben") — ersetze sie NICHT durch den Fahrzeugtyp. Erfinde KEINE Inhalte, Namen oder Rufzeichen, die nicht im Rohtext stehen — auch wenn die ONTOLOGIE passende Einträge enthält.
 3. IDENTIFIKATION: Ermittle anhand des Rohtexts und Mustern wie "SENDER von EMPFÄNGER" oder "HIER SENDER" das sendende und empfangende Funkrufzeichen. Sind sie im Rohtext nicht erkennbar, setze "UNBEKANNT".
 4. KLASSIFIKATION: Bestimme den Nachrichtentyp (message_type) und die Priorität (priority) anhand der Schlüsselwörter in der ONTOLOGIE.
 5. SEGMENTIERUNG: Falls der Rohtext Funksprüche von verschiedenen Sendern enthält (Zwischenfunken), trenne diese strikt.
@@ -93,8 +96,32 @@ def _load_config() -> dict:
 
 
 def _load_ontology() -> dict:
-    with open(ONTOLOGY_PATH, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    """Lädt die Ontologie.
+
+    Bevorzugt das Verzeichnis ``config/ontology/`` und liefert ein nach
+    Dateiname (Stem) gruppiertes Dict, z.B. ``{"regeln": {...},
+    "funkbegriffe": {...}, "lokal": {...}}``. Existiert das Verzeichnis nicht
+    oder ist leer, wird die alte Einzeldatei ``config/ontology.yaml`` (flaches
+    Dict) als Fallback geladen.
+    """
+    if ONTOLOGY_DIR.is_dir():
+        merged: dict = {}
+        for path in sorted(ONTOLOGY_DIR.glob("*.yaml")):
+            with open(path, "r", encoding="utf-8") as f:
+                merged[path.stem] = yaml.safe_load(f) or {}
+        if merged:
+            return merged
+    if LEGACY_ONTOLOGY_PATH.exists():
+        with open(LEGACY_ONTOLOGY_PATH, "r", encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    return {}
+
+
+def _get_keywords(ontology: dict) -> dict:
+    """Holt die ``keywords`` aus der (gruppierten oder flachen) Ontologie."""
+    if "keywords" in ontology:  # flaches Legacy-Format
+        return ontology.get("keywords") or {}
+    return (ontology.get("regeln") or {}).get("keywords", {}) or {}
 
 
 def _get_llm_config() -> dict:
@@ -333,7 +360,7 @@ def _call_llm_with_validation(prompt: str, raw_text: str) -> dict:
 def split_by_keywords(text: str) -> List[str]:
     """Phase-2 regex segmentation: split on BOS end-indicators from ontology."""
     ontology = _load_ontology()
-    end_keywords = sorted(ontology.get("keywords", {}).keys(), key=len, reverse=True)
+    end_keywords = sorted(_get_keywords(ontology).keys(), key=len, reverse=True)
     if not end_keywords:
         return [text] if text.strip() else []
     # Capture the keyword so it stays with the preceding segment

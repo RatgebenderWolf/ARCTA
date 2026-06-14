@@ -43,7 +43,7 @@ Das Projekt muss exakt nach der folgenden Struktur aufgebaut werden. Alle tempor
 ARCTA/
 ├── config/
 │   ├── config.yaml          # Globale Systemparameter (Modellnamen, Timeouts, REST-Ports)
-│   └── ontology.yaml        # Taktische Begriffe, Schlüsselwörter, Rollen & BOS-Muster
+│   └── ontology/            # regeln.yaml, funkbegriffe.yaml, lokal.yaml (Begriffe, Schlüsselwörter, BOS-Muster)
 ├── src/
 │   ├── __init__.py
 │   ├── main.py              # Hauptanwendung (Streamlit-Zentrale & Pipeline-Orchestrator)
@@ -163,7 +163,7 @@ Das System übernimmt die von Whisper gelieferten nativen `segments` als initial
 
 ### Phase 2: Regelbasierte Syntax-Detektion (Regex)
 
-Das Backend analysiert die Textinhalte der primitiven Segmente kontinuierlich anhand der in `config/ontology.yaml` hinterlegten BOS-Muster mittels regulärer Ausdrücke (Case-Insensitive):
+Das Backend analysiert die Textinhalte der primitiven Segmente kontinuierlich anhand der in `config/ontology/regeln.yaml` hinterlegten BOS-Muster (`keywords`, `patterns`) mittels regulärer Ausdrücke (Case-Insensitive):
 
 * **Start-Indikatoren:** Erkennung von Phrasen wie `^.*\\bVON\\b.*$` oder `^\\bHIER\\b.*$`. Wird ein bekanntes Funkrufzeichen aus der Ontologie extrahiert, markiert dies den potenziellen Beginn eines neuen Sprecherwechsels.
 * **Ende-Indikatoren:** Explizite Erkennung der normierten Abschlusswörter wie `\\bKOMMEN\\b`, `\\bENDE\\b` oder `\\bWARTEN ENDE\\b`. Diese Worte erzwingen einen harten Schnitt des Segments, selbst wenn Whisper nachfolgende Sätze in denselben Block gruppiert hat.
@@ -220,7 +220,7 @@ Lokale Instanz von **Ollama**, welche standardmäßig das Modell `qwen3.5:9b` ü
 Der Prompt setzt sich dynamisch aus vier Komponenten zusammen:
 
 1. **System-Prompt:** Definition der Rolle (BOS-Experte Österreich), Transformationsregeln (Dialektkompensation, z. B. "tank" -> "Tanklöschfahrzeug" gem. Ontologie, Syntaxkorrektur).
-2. **Ontologie-Kontext:** Injektion der serialisierten `ontology.yaml` zur korrekten Zuordnung von Rufzeichen und Prioritäten.
+2. **Ontologie-Kontext:** Injektion der serialisierten, gelabelten Ontologie-Sektionen aus `config/ontology/` (`regeln`, `funkbegriffe`, `lokal`) zur korrekten Zuordnung von Rufzeichen, Ortsnamen und Prioritäten.
 3. **Historischer Verlauf:** Die letzten `N` (konfigurierbar) bereits verarbeiteten und veredelten Funksprüche, um Kontinuität bei unvollständigen Sätzen zu gewährleisten.
 4. **User-Kontext:** Freitext-Eingaben des Disponenten aus der UI-Phase 1.
 
@@ -303,59 +303,31 @@ Der `llm_client.py` muss die Antwort des Modells validieren — **modus-agnostis
 
 ---
 
-## 9. Statische System-Ontologie (`config/ontology.yaml`)
+## 9. Statische System-Ontologie (`config/ontology/`)
 
-Die Ontologie dient als Single Source of Truth für zulässige Rollen, Funkrufzeichen-Muster, Prioritäten-Mapping und textuelle Trigger.
+Die Ontologie ist die Single Source of Truth für Rollen, Funkrufzeichen-Muster, Prioritäten-Mapping und textuelle Trigger. Sie ist auf **drei Dateien im Verzeichnis `config/ontology/`** aufgeteilt — getrennt nach Änderungs-Frequenz und Zuständigkeit:
 
+| Datei | Inhalt | Ändert sich |
+|-------|--------|-------------|
+| `regeln.yaml` | Funkregeln & Funktionswörter: `keywords` (Textbausteine wie KOMMEN/ENDE/HIER/VON …), `message_types`, `priorities`, `patterns`, `phonetic_alphabet`, `spelling_rules` | praktisch nie (BOS-/NÖ-weit) |
+| `funkbegriffe.yaml` | Überregionale FW-Terminologie: `vehicle_callsigns` (Tank/Pumpe/Leiter …), `functions` (Lotse, Kommandant …), `cross_org_callsigns` (Äskulap, Christophorus …), `synonyms` (Dialekt→Hochdeutsch), `naming_scheme` | selten |
+| `lokal.yaml` | Einsatzraum-spezifisch: `feuerwehren` (Ortsnamen je Abschnitt), `organizations`, `bezirk` | pro Standort/Übung |
+
+**Laden & Mergen:** `llm_client._load_ontology()` liest alle `*.yaml` aus `config/ontology/` und liefert ein nach Dateiname gruppiertes Dict (`{"regeln": …, "funkbegriffe": …, "lokal": …}`). Fehlt das Verzeichnis, greift ein Fallback auf eine alte Einzeldatei `config/ontology.yaml` (flaches Format). Die Sektionen werden gelabelt in den LLM-Prompt injiziert; `split_by_keywords()` zieht die `keywords` aus `regeln`.
+
+Beispiel `regeln.yaml` (Auszug):
 ```yaml
-version: "1.0"
-system_scope: "BOS-Österreich (Standard)"
-
-roles:
-  - Einsatzleitung
-  - Florian Amstetten
-  - Tank Leiben
-  - Tank Amstetten
-  - Pumpe Leiben
-  - Lotse
-  - Kommando
-
 keywords:
-  KOMMEN:
-    meaning: "Antwort erwartet, Gespräch offen"
-    action: "STAY_OPEN"
-  ENDE:
-    meaning: "Gespräch formal beendet"
-    action: "FORCE_CLOSE"
-  WARTEN ENDE:
-    meaning: "Kurzzeitige Unterbrechung, blockiert"
-    action: "PAUSE_SESSION"
-  MAYDAY:
-    meaning: "Akute Lebensgefahr / Notfallmeldung"
-    action: "PRIORITY_OVERRIDE"
-    set_priority: "MAYDAY"
-  FLASH:
-    meaning: "Höchste einsatztaktische Priorität"
-    action: "PRIORITY_OVERRIDE"
-    set_priority: "FLASH"
-
-message_types:
-  - "Meldung"
-  - "Befehl"
-  - "Frage"
-  - "Antwort"
-  - "Notruf"
-
-priorities:
-  - "NORMAL"
-  - "SEHR_DRINGEND"
-  - "FLASH"
-  - "MAYDAY"
-
+  KOMMEN: { meaning: "Antwort erwartet, Gespräch offen", action: "STAY_OPEN" }
+  ENDE:   { meaning: "Gespräch formal beendet", action: "FORCE_CLOSE" }
+  HIER:   { meaning: "Kennzeichnet die sendende Funkstelle", action: "MARK_SENDER" }
+  VON:    { meaning: "Trennt Empfänger VON Sender", action: "SPLIT_PARTIES" }
+message_types: ["Meldung", "Befehl", "Frage", "Antwort", "Notruf", "Durchsage", "Funkspruch"]
+priorities:    ["NORMAL", "SEHR_DRINGEND", "FLASH", "MAYDAY"]
 patterns:
   - "(?P<receiver>.+) VON (?P<sender>.+)"
   - "HIER (?P<sender>[^,.]+)"
-
+phonetic_alphabet: { A: "Anton", B: "Berta", ... }   # österr. Buchstabiertabelle
 ```
 
 ---
@@ -433,7 +405,7 @@ Die Benutzeroberfläche wird mittels **Streamlit** realisiert. Da Streamlit bei 
 #### Phase 2: Human-in-the-Loop Korrektur & Semantische Veredelung
 
 * **Komponenten:** Darstellung des rekonstruierten Funkverkehrs als chronologische Timeline. Jedes Segment wird in einer editierbaren Karte oder Tabellenzeile dargestellt.
-* **Editierbare Felder:** Der Benutzer kann den `refined_text`, den erkannten `sender` sowie den `receiver` über Dropdowns (gespeist aus `ontology.yaml`) oder Freitext korrigieren.
+* **Editierbare Felder:** Der Benutzer kann den `refined_text`, den erkannten `sender` sowie den `receiver` über Dropdowns (gespeist aus `config/ontology/`) oder Freitext korrigieren.
 * **Der Self-Healing Loop (Kritisch):** Ändert der Benutzer manuell ein kritisches Feld (z. B. Korrektur des Einsatznamens in den globalen Metadaten oder fundamentale Anpassung eines Funkrufzeichens einer Partei), wird ein interaktiver Button **"Protokoll neu synchronisieren"** eingeblendet. Bei Aktivierung triggert das System im Hintergrund ein **LLM REPROCESS** über alle betroffenen Segmente. Das LLM erhält die manuellen Korrekturen als fixierte Parameter im `user_context`, um nachgelagerte Zuordnungen (z.B. Pronomen-Referenzen oder unvollständige Folgesätze) automatisch im gesamten Verlauf zu korrigieren.
 * **Abschluss:** Ein Button **"Protokoll validieren & abschließen"** friert den Zustand ein, berechnet die finalen Metadaten und schaltet um auf Phase 3.
 

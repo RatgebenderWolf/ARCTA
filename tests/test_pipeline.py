@@ -12,6 +12,8 @@ import requests_mock as req_mock_lib
 from backend.stt_client import transcribe_audio, transcribe_segment
 from backend.llm_client import (
     _build_prompt,
+    _get_keywords,
+    _load_ontology,
     _parse_llm_json,
     correct_transmission,
     refine_transcription,
@@ -210,6 +212,28 @@ class TestLlmClient:
         text = "keine schlüsselwörter hier"
         parts = split_by_keywords(text)
         assert parts == [text]
+
+
+class TestOntologyLoader:
+    def test_loads_grouped_sections(self):
+        ont = _load_ontology()
+        # Verzeichnis-Variante: nach Dateiname (Stem) gruppiert.
+        assert {"regeln", "funkbegriffe", "lokal"} <= set(ont.keys())
+
+    def test_get_keywords_from_grouped(self):
+        ont = _load_ontology()
+        kws = _get_keywords(ont)
+        assert "KOMMEN" in kws and "ENDE" in kws
+
+    def test_get_keywords_legacy_flat(self):
+        # Rückwärtskompatibilität mit dem alten flachen Format.
+        flat = {"keywords": {"KOMMEN": {}, "ENDE": {}}}
+        assert set(_get_keywords(flat).keys()) == {"KOMMEN", "ENDE"}
+
+    def test_prompt_contains_all_sections(self):
+        prompt = _build_prompt("florian melk von tank leiding kommen")
+        assert "regeln" in prompt and "funkbegriffe" in prompt and "lokal" in prompt
+        assert "Leiben" in prompt  # lokaler Ortsname aus lokal.yaml
 
 
 class TestPipelineIntegration:

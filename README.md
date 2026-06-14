@@ -39,7 +39,7 @@ Audio (.wav/.opus/.mp3)
   → preprocess_audio()     # Mono, 16 kHz, Peak-Norm −20 dBFS (pydub/ffmpeg)
   → segment_audio()        # Silero-VAD (ONNX/CUDA), Fallback Energy-VAD
   → transcribe_segment()   # STT (Whisper REST / OpenRouter) → Verbose-JSON
-  → Regex-Splitting        # BOS-Endkennwörter aus ontology.yaml
+  → Regex-Splitting        # BOS-Endkennwörter aus config/ontology/regeln.yaml
   → refine_transcription() # LLM (Ollama / OpenRouter): Korrektur, Entitäten, JSON
   → Human-in-the-Loop      # Validierung & Self-Healing in der Streamlit-UI
   → Export                 # output.json + protokoll.pdf (+ Evaluierungs-JSON)
@@ -102,8 +102,10 @@ Für den Online-Modus zusätzlich `OPENROUTER_API_KEY` in `.env` setzen und in
 
 - **`config/config.yaml`** — Modellnamen, Timeouts, REST-Endpoints, Modus (local/online),
   Audio-Parameter, `session_timeout_seconds`
-- **`config/ontology.yaml`** — Rollen/Rufzeichen, Schlüsselwörter, Nachrichtentypen,
-  Prioritäten und BOS-Muster (Single Source of Truth)
+- **`config/ontology/`** — Single Source of Truth, aufgeteilt in `regeln.yaml`
+  (Funkregeln, Schlüsselwörter, Buchstabieralphabet), `funkbegriffe.yaml`
+  (Fahrzeug-/Funktions-Rufzeichen, Dialekt-Synonyme) und `lokal.yaml`
+  (Ortsnamen, Feuerwehren, Organisationen des Einsatzraums)
 - **`.env`** — Endpoints, Modell-Overrides, `OPENROUTER_API_KEY`, Pfade
 
 Beide YAML-Dateien werden zur Laufzeit geladen — kein Neustart nötig bei Änderungen.
@@ -141,7 +143,7 @@ die Suite ist gegen den **lokalen Modus** geschrieben.
 ARCTA/
 ├── config/
 │   ├── config.yaml          # Globale Systemparameter (Modus, Modelle, Endpoints, Timeouts)
-│   └── ontology.yaml        # Rollen, Schlüsselwörter, Prioritäten & BOS-Muster
+│   └── ontology/            # regeln.yaml, funkbegriffe.yaml, lokal.yaml
 ├── src/
 │   ├── main.py              # Streamlit-Zentrale & State-Management
 │   ├── frontend/            # views.py (UI-Phasen), components.py (Widgets)

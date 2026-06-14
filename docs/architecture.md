@@ -40,3 +40,16 @@ Audio (Datei) → Vorverarbeitung/VAD → STT (Whisper/OpenRouter)
 
 Der aktive Modus wird je Service in `config/config.yaml` (`stt_service.mode` /
 `llm_service.mode`) gesetzt. Online-Modus benötigt `OPENROUTER_API_KEY` in `.env`.
+
+## Konfiguration & Ontologie
+- `config/config.yaml` — Modelle, Endpoints, Modus, Timeouts, Audio-Parameter
+- `config/ontology/` — Single Source of Truth, aufgeteilt in drei Dateien:
+  - `regeln.yaml` — Funkregeln/Funktionswörter (`keywords`, `patterns`, `message_types`,
+    `priorities`, `phonetic_alphabet`, `spelling_rules`)
+  - `funkbegriffe.yaml` — überregionale FW-Terminologie (`vehicle_callsigns`, `functions`,
+    `cross_org_callsigns`, `synonyms`)
+  - `lokal.yaml` — einsatzraumspezifisch (`feuerwehren`, `organizations`, `bezirk`)
+
+`llm_client._load_ontology()` merged alle `*.yaml` aus `config/ontology/` zu einem nach
+Dateiname gruppierten Dict; Fallback auf die alte Einzeldatei `config/ontology.yaml`.
+Die gelabelten Sektionen werden in den LLM-Prompt injiziert.
