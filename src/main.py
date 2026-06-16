@@ -15,7 +15,7 @@ sys.path.insert(0, str(SRC_DIR))
 WORK_DIR = SRC_DIR.parent / "work"
 os.makedirs(str(WORK_DIR), exist_ok=True)
 
-load_dotenv(SRC_DIR.parent / ".env")
+load_dotenv(SRC_DIR.parent / ".env", override=True)
 
 LOG_FILE = str(WORK_DIR / "errors.log")
 
@@ -54,18 +54,16 @@ st.sidebar.caption(f"ARCTA v0.2.0 | Schritt: {st.session_state.pipeline_step}")
 
 try:
     import yaml as _yaml
+    from backend.stt_client import get_effective_model_name as _stt_effective_model
+    from backend.llm_client import get_effective_model_name as _llm_effective_model
+
     with open(SRC_DIR.parent / "config" / "config.yaml", "r", encoding="utf-8") as _f:
         _cfg = _yaml.safe_load(_f)
     _stt_mode = str(_cfg.get("stt_service", {}).get("mode", "local")).lower()
     _llm_mode = str(_cfg.get("llm_service", {}).get("mode", "local")).lower()
-    _stt_model = (
-        _cfg.get("stt_service", {}).get("online", {}).get("model", "")
-        if _stt_mode == "online" else "whisper-local"
-    )
-    _llm_model = (
-        _cfg.get("llm_service", {}).get("online", {}).get("model", "")
-        if _llm_mode == "online" else _cfg.get("llm_service", {}).get("model_name", "")
-    )
+    # Effektive Modellnamen (respektiert .env-Overrides STT_ONLINE_MODEL / LLM_ONLINE_MODEL)
+    _stt_model = _stt_effective_model()
+    _llm_model = _llm_effective_model()
     st.sidebar.caption(f"STT: {_stt_mode} ({_stt_model}) | LLM: {_llm_mode} ({_llm_model})")
 except Exception as _e:
     logger.warning("Could not display mode in sidebar: %s", _e)

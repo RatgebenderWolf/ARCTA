@@ -17,9 +17,13 @@ Online-Modus über OpenRouter aktiviert werden.
 - **llm_client.py:** REST-Client für LLM-Veredelung — lokal (Ollama) oder online
   (OpenRouter); gemeinsamer Prompt-Aufbau, JSON-Validierungs-/Korrektur-Loop,
   `UNBEKANNT`-Fallback, Regex-Segmentierung (`split_by_keywords()`),
-  Funkverkehr-Gesamt-Review (`review_conversation()`)
-- **conversation.py:** Gruppierung der Funksprüche in Funkverkehre
-  (`group_into_conversations()` per ENDE-Keyword / Zeit-Timeout)
+  LLM-Grenzprüfung der Funkverkehre (`segment_conversations()`) und gesamthafte
+  Veredelung je Verkehr (`review_conversation()`); `refine_transcription()` (per-Segment)
+  bleibt für Unit-Tests/Self-Healing erhalten, ist aber nicht mehr im Haupt-Pfad
+- **conversation.py:** heuristische Vorgruppierung der Funksprüche in Funkverkehre
+  (`group_into_conversations()` per ENDE-Keyword / Zeit-Timeout; dient als Fallback der
+  LLM-Grenzprüfung). `ends_conversation()` prüft auch den Rohtext, da die Gruppierung
+  vor der LLM-Veredelung läuft
 - **exporter.py:** JSON-Export (`output.json`), PDF-Protokoll (ReportLab) und
   Evaluierungs-Export (ein JSON pro Audiodatei mit Roh- und korrigiertem Text)
 
@@ -30,11 +34,18 @@ Online-Modus über OpenRouter aktiviert werden.
 
 ## Datenfluss
 ```
-Audio (Datei) → Vorverarbeitung/VAD → STT (Whisper/OpenRouter)
-  → Regex-Segmentierung → LLM-Veredelung (Ollama/OpenRouter) je Chunk
-  → Funkverkehr-Gruppierung (ENDE/Timeout) → LLM-Gesamt-Review je Verkehr
+Audio (Datei) → Vorverarbeitung/VAD → STT (Whisper/OpenRouter) je Segment   [STT-Phase]
+  --- danach gesamthafte LLM-Verarbeitung ---
+  → heuristische Vorgruppierung (Timing + ENDE im Rohtext)
+  → LLM-Grenzprüfung der Funkverkehre (segment_conversations)
+  → LLM-Veredelung je Verkehr (review_conversation: Korrektur, Entitäten,
+    Klassifikation, Splitting/Merging, rückwirkende Konsistenz)
   → Human-in-the-Loop (Streamlit) → Export (JSON/PDF + Evaluierungs-JSON)
 ```
+
+**Performance:** STT läuft zuerst über alle Segmente, das LLM erst danach gebündelt
+pro Funkverkehr (1 Grenzprüfungs-Call + M Veredelungs-Calls statt früher N+M Calls;
+Ontologie je Verkehr statt je Segment).
 
 ## Externe Dienste
 | Modus | STT | LLM |

@@ -168,9 +168,11 @@ Das Backend analysiert die Textinhalte der primitiven Segmente kontinuierlich an
 * **Start-Indikatoren:** Erkennung von Phrasen wie `^.*\\bVON\\b.*$` oder `^\\bHIER\\b.*$`. Wird ein bekanntes Funkrufzeichen aus der Ontologie extrahiert, markiert dies den potenziellen Beginn eines neuen Sprecherwechsels.
 * **Ende-Indikatoren:** Explizite Erkennung der normierten Abschlusswörter wie `\\bKOMMEN\\b`, `\\bENDE\\b` oder `\\bWARTEN ENDE\\b`. Diese Worte erzwingen einen harten Schnitt des Segments, selbst wenn Whisper nachfolgende Sätze in denselben Block gruppiert hat.
 
-### Phase 3: Semantische LLM-Segmentierung & Konsolidierung
+### Phase 3: Semantische LLM-Verarbeitung (gesamthaft pro Funkverkehr)
 
-Da Phase 1 und Phase 2 fehleranfällig gegenüber akustischen Fehlinterpretationen sind, führt die Orchestrierungsschicht die vorsegmentierten Textblöcke zusammen und übergibt sie blockweise im Kontext an das lokale LLM. Das LLM besitzt das exklusive Recht, Segmente semantisch zu spalten (z. B. wenn ein "Zwischenfunker" mitten im Satz einbricht) oder zusammenzuführen (z. B. wenn eine Sprechpause fälschlicherweise als Gesprächsende gewertet wurde).
+Da Phase 1 und Phase 2 fehleranfällig gegenüber akustischen Fehlinterpretationen sind, übernimmt das LLM die semantische Konsolidierung. **Wichtig (Performance-Designentscheidung):** Das LLM wird **nicht** pro Audiosegment aufgerufen. Stattdessen läuft zuerst die reine STT-Phase über alle Segmente; erst danach erfolgt die LLM-Verarbeitung gebündelt pro Funkverkehr (siehe §7). Das LLM besitzt dabei das exklusive Recht, Funksprüche semantisch zu spalten (z. B. wenn ein „Zwischenfunker" mitten im Satz einbricht) oder zusammenzuführen (z. B. wenn eine Sprechpause fälschlich als Gesprächsende gewertet wurde).
+
+Dadurch sinkt die Zahl der LLM-Aufrufe von N+M (N Segmente + M Reviews) auf **1 Grenzprüfungs-Call + M Veredelungs-Calls**, und die Ontologie wird je Verkehr statt je Segment übertragen. Die frühere per-Segment-Funktion `refine_transcription()` bleibt für Unit-Tests und den manuellen Self-Healing-Loop erhalten, ist aber nicht mehr Teil des Haupt-Pfads.
 
 ---
 
@@ -180,24 +182,29 @@ Ein **Funkverkehr** beschreibt eine in sich geschlossene Konversation (z. B. ein
 
 * **Beginn:** Erster erkannter Funkspruch der Session oder nach einer expliziten `ENDE`-Meldung des vorherigen Funkverkehrs.
 * **Ende-Kriterien:**
-1. Das explizite Auftreten des Keywords `ENDE` im veredelten Text.
+1. Das explizite Auftreten des Keywords `ENDE` im (rohen oder veredelten) Text.
 2. Ein konfigurierbarer Timeout (Parameter `system.session_timeout_seconds` in `config.yaml`, Default: `45.0 Sekunden`) ohne jegliche relevante Sprachaktivität.
 3. Die explizite semantische Klassifizierung des LLMs, dass ein Thema formal abgeschlossen wurde.
 
-### 7.1 Implementierung (`backend/conversation.py`)
+### 7.1 Heuristische Vorgruppierung (`backend/conversation.py`)
 
-`group_into_conversations(transmissions, timeout_seconds)` fasst die chronologische Funkspruch-Liste in Funkverkehre zusammen: Ein neuer Verkehr beginnt, wenn der vorherige Funkspruch `ENDE` enthält (`ends_conversation()`) **oder** die zeitliche Lücke zum nächsten Funkspruch (aus `timestamp_relative`) größer als `session_timeout_seconds` ist. Jeder Funkspruch erhält eine `session_id` (Funkverkehr-Zuordnung).
+`group_into_conversations(transmissions, timeout_seconds)` fasst die chronologische Funkspruch-Liste in Funkverkehre zusammen: Ein neuer Verkehr beginnt, wenn der vorherige Funkspruch `ENDE` enthält (`ends_conversation()`) **oder** die zeitliche Lücke zum nächsten Funkspruch (aus `timestamp_relative`) größer als `session_timeout_seconds` ist. Da diese Gruppierung **vor** der LLM-Veredelung läuft, prüft `ends_conversation()` das `ENDE`-Keyword auch im rohen STT-Text. Diese Stufe ist schnell und dient als **Fallback** für die nachfolgende LLM-Grenzprüfung.
 
-### 7.2 Funkverkehr-Gesamt-Review (Feedback-Loop, `llm_client.review_conversation()`)
+### 7.2 LLM-Grenzprüfung (`llm_client.segment_conversations()`)
 
-Nachdem ein Funkverkehr als abgeschlossen erkannt wurde, wird er **gesamthaft** ein zweites Mal an das LLM übergeben. Das LLM sieht alle Funksprüche im Zusammenhang und korrigiert frühere **rückwirkend**, wenn sich später neue Erkenntnisse ergeben (z. B. ein anfangs `UNBEKANNT`-er Sender wird später namentlich genannt, eine Schreibweise wird vereinheitlicht). Der Review **darf Funksprüche teilen oder zusammenführen** (echte semantische Re-Segmentierung) und vergibt für jedes Ergebnis `start_time`/`end_time` innerhalb des Verkehrs-Zeitbereichs.
+Die Trennung der Funkverkehre darf nicht allein an STT-`ENDE`/Timeout hängen. Daher übergibt die Orchestrierung die chronologische Liste der Rohsegmente (Nummer, Zeit, Rohtext) **gesamthaft** an das LLM, das sie in zusammenhängende Funkverkehre partitioniert (Berücksichtigung von Sender/Empfänger, Thema, Rufaufbau, Zeitabstand). Das Ergebnis muss eine vollständige Partition aller Segmente sein; bei ungültigem/leerem JSON fällt das System auf die heuristische Vorgruppierung (§7.1) zurück.
 
-* Läuft **automatisch** im Anschluss an die Einzel-Veredelung (Teil von „Verarbeitung starten"), nur für Verkehre mit ≥ 2 inhaltlichen Funksprüchen.
-* Defensiv: Liefert das LLM ungültiges/leeres JSON, bleiben die ursprünglichen Funksprüche unverändert erhalten.
+### 7.3 Gesamthafte Veredelung je Funkverkehr (`llm_client.review_conversation()`)
+
+Jeder abgegrenzte Funkverkehr wird **gesamthaft in EINEM LLM-Call** veredelt. Das LLM sieht alle Funksprüche im Zusammenhang, transformiert Dialekt → Hochdeutsch, erkennt Sender/Empfänger und Klassifikation, korrigiert frühere Funksprüche **rückwirkend** (z. B. ein anfangs `UNBEKANNT`-er Sender wird später namentlich genannt) und **darf Funksprüche teilen oder zusammenführen** (echte semantische Re-Segmentierung) mit `start_time`/`end_time` innerhalb des Verkehrs-Zeitbereichs.
+
+* Läuft **automatisch** nach der STT-Phase (Teil von „Verarbeitung starten") für **jeden** Verkehr (auch mit nur einem Funkspruch).
+* Defensiv: Liefert das LLM ungültiges/leeres JSON, bleibt der Rohtext des Verkehrs unverändert erhalten.
 * Der STT-Rohtext (`raw_text`) wird bei Teilung/Zusammenführung per Zeit-Überlappung den neuen Funksprüchen zugeordnet, sodass `text_raw` im Evaluierungs-Export vollständig bleibt.
-* Laufzeit/Kosten des Reviews werden der jeweiligen Audiodatei in `session_metadata['file_stats']` zugerechnet.
+* Token-Budget der Verkehrs-Calls: `llm_service.review_max_tokens` (Default = `max_tokens`).
+* Laufzeit/Kosten von Grenzprüfung und Veredelung werden der jeweiligen Audiodatei in `session_metadata['file_stats']` zugerechnet.
 
-Abzugrenzen vom **manuellen** Self-Healing-Loop (Phase 2, §11): Dieser wird vom Benutzer nach manuellen Korrekturen ausgelöst; der hier beschriebene Review läuft automatisch nach Abschluss eines Verkehrs.
+Abzugrenzen vom **manuellen** Self-Healing-Loop (Phase 2, §11): Dieser wird vom Benutzer nach manuellen Korrekturen ausgelöst; die hier beschriebene Verarbeitung läuft automatisch nach der STT-Phase.
 
 ---
 

@@ -21,13 +21,21 @@ def _has_content(tx: dict) -> bool:
 
 
 def ends_conversation(tx: dict) -> bool:
-    """True, wenn dieser Funkspruch einen Funkverkehr formal abschließt (ENDE)."""
+    """True, wenn dieser Funkspruch einen Funkverkehr formal abschließt (ENDE).
+
+    Prüft context_tags und refined_text (falls bereits veredelt) sowie den
+    rohen STT-Text — Letzteres, weil die Gruppierung im neuen Ablauf VOR der
+    LLM-Veredelung läuft und nur raw_text vorliegt.
+    """
     if not _has_content(tx):
         return False
     tags = [str(t).upper() for t in (tx.get("context_tags") or [])]
     if "ENDE" in tags:
         return True
-    return bool(_ENDE_RE.search(tx.get("refined_text", "") or ""))
+    return bool(
+        _ENDE_RE.search(tx.get("refined_text", "") or "")
+        or _ENDE_RE.search(tx.get("raw_text", "") or "")
+    )
 
 
 def _start(tx: dict) -> float:

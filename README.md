@@ -25,10 +25,11 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
 - 🔊 **Vorverarbeitung:** Mono, 16 kHz, Peak-Normalisierung (−20 dBFS), Silero-VAD
   (ONNX/CUDA) mit Energy-VAD-Fallback
 - 📝 **Speech-to-Text** via lokaler Whisper-REST-Instanz oder OpenRouter (online)
-- 🧩 **Dreistufige Hybrid-Segmentierung:** Whisper-Zeitblöcke → BOS-Regex-Muster →
-  semantische LLM-Konsolidierung
-- 🔁 **Funkverkehr-Review:** Gruppierung zusammengehöriger Funksprüche (ENDE/Timeout)
-  und automatischer LLM-Gesamt-Review je Gespräch (korrigiert frühere Funksprüche rückwirkend)
+- 🧩 **Funkverkehr-Abgrenzung:** heuristische Vorgruppierung (Timing + ENDE im Rohtext)
+  und anschließende **LLM-Grenzprüfung** (verifiziert die Trennung der Gespräche)
+- 🔁 **Gesamthafte Veredelung je Funkverkehr:** ein einziger LLM-Call pro Gespräch
+  (Dialektkorrektur, Sender/Empfänger, Klassifikation, Splitting/Merging, rückwirkende
+  Konsistenz) — STT läuft zuerst über alle Segmente, das LLM erst am Ende gebündelt
 - 🤖 **LLM-Veredelung** via Ollama (lokal) oder OpenRouter: Dialektkorrektur,
   Sender/Empfänger-Erkennung, Klassifikation (Nachrichtentyp & Priorität)
 - 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing
@@ -42,15 +43,22 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
 
 ```
 Audio (.wav/.opus/.mp3)
-  → preprocess_audio()     # Mono, 16 kHz, Peak-Norm −20 dBFS (pydub/ffmpeg)
-  → segment_audio()        # Silero-VAD (ONNX/CUDA), Fallback Energy-VAD
-  → transcribe_segment()   # STT (Whisper REST / OpenRouter) → Verbose-JSON
-  → Regex-Splitting        # BOS-Endkennwörter aus config/ontology/regeln.yaml
-  → refine_transcription() # LLM (Ollama / OpenRouter): Korrektur, Entitäten, JSON
-  → Funkverkehr-Review     # Gruppierung (ENDE/Timeout) + LLM-Gesamt-Review je Gespräch
-  → Human-in-the-Loop      # Validierung & Self-Healing in der Streamlit-UI
-  → Export                 # output.json + protokoll.pdf (+ Evaluierungs-JSON)
+  → preprocess_audio()        # Mono, 16 kHz, Peak-Norm −20 dBFS (pydub/ffmpeg)
+  → segment_audio()           # Silero-VAD (ONNX/CUDA), Fallback Energy-VAD
+  → transcribe_segment()      # NUR STT (Whisper REST / OpenRouter) → Verbose-JSON, pro Segment
+  --- STT-Phase fertig; gesamthafte LLM-Verarbeitung ---
+  → group_into_conversations()# heuristische Vorgruppierung (Timing + ENDE im Rohtext) = Fallback
+  → segment_conversations()   # LLM-Grenzprüfung: verifiziert die Funkverkehr-Trennung
+  → review_conversation()     # EIN LLM-Call je Verkehr: Korrektur, Entitäten, Klassifikation,
+                              # Splitting/Merging, rückwirkende Konsistenz
+  → Human-in-the-Loop         # Validierung & Self-Healing in der Streamlit-UI
+  → Export                    # output.json + protokoll.pdf (+ Evaluierungs-JSON)
 ```
+
+> **Performance:** Die LLM-Veredelung läuft nicht mehr pro Audiosegment, sondern
+> gesamthaft pro Funkverkehr. Statt N+M LLM-Calls (Segmente + Reviews) fallen nur
+> noch 1 Grenzprüfungs-Call + M Veredelungs-Calls an; die Ontologie wird je Verkehr
+> statt je Segment übertragen.
 
 ---
 

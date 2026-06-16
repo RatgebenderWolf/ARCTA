@@ -6,7 +6,7 @@ import json
 import requests_mock as req_mock_lib
 
 from backend.conversation import group_into_conversations, ends_conversation
-from backend.llm_client import review_conversation
+from backend.llm_client import review_conversation, segment_conversations
 
 LLM_URL = "http://localhost:11434/api/generate"
 
@@ -34,6 +34,12 @@ class TestEndsConversation:
 
     def test_squelch_never_ends(self):
         assert ends_conversation(_tx(0, 2, "[Kein Text]", raw="")) is False
+
+    def test_ende_in_raw_text_only(self):
+        # Vor der LLM-Veredelung liegt nur raw_text vor — ENDE muss dort greifen.
+        assert ends_conversation(
+            _tx(0, 2, "kommen verstanden", raw="florian melk verstanden ende")
+        ) is True
 
 
 class TestGrouping:
@@ -112,3 +118,44 @@ class TestReviewConversation:
         txs = [_tx(0, 2, "[Kein Text]", raw="")]
         result = review_conversation(txs)
         assert result["transmissions"] is None
+
+
+class TestSegmentConversations:
+    def test_valid_partition_builds_groups(self):
+        txs = [
+            _tx(0, 2, "x", raw="florian von tank kommen"),
+            _tx(3, 5, "x", raw="hier florian verstanden ende"),
+            _tx(20, 22, "x", raw="tank von pumpe kommen"),
+        ]
+        split = {"conversations": [[1, 2], [3]]}
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, json={"response": json.dumps(split)}, status_code=200)
+            result = segment_conversations(txs)
+        groups = result["groups"]
+        assert groups is not None and len(groups) == 2
+        assert [t["raw_text"] for t in groups[0]] == [
+            "florian von tank kommen", "hier florian verstanden ende"]
+        assert [t["raw_text"] for t in groups[1]] == ["tank von pumpe kommen"]
+
+    def test_incomplete_partition_falls_back_to_none(self):
+        txs = [_tx(0, 2, "x", raw="a kommen"), _tx(3, 5, "x", raw="b kommen"),
+               _tx(6, 8, "x", raw="c kommen")]
+        split = {"conversations": [[1, 2]]}  # Index 3 fehlt
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, json={"response": json.dumps(split)}, status_code=200)
+            result = segment_conversations(txs)
+        assert result["groups"] is None
+
+    def test_invalid_json_returns_none(self):
+        txs = [_tx(0, 2, "x", raw="a kommen"), _tx(3, 5, "x", raw="b kommen")]
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, json={"response": "kein json"}, status_code=200)
+            result = segment_conversations(txs)
+        assert result["groups"] is None
+
+    def test_single_content_segment_no_llm_call(self):
+        # Bei nur einem Funkspruch ist nichts zu trennen — kein LLM-Call nötig.
+        txs = [_tx(0, 2, "x", raw="florian von tank kommen")]
+        result = segment_conversations(txs)  # ohne Mock: darf kein HTTP machen
+        assert result["groups"] is not None and len(result["groups"]) == 1
+        assert len(result["groups"][0]) == 1

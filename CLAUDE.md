@@ -60,21 +60,24 @@ Konfigurierbar in `config/config.yaml` oder `.env` (Vorlage: `.env.example`).
 
 ```
 Audio (.wav/.opus/.mp3)
-  → preprocess_audio()     # pydub: Mono, 16 kHz, Peak-Norm −20 dBFS
-  → segment_audio()        # Silero-VAD (ONNX/CUDA), Fallback: Energy-VAD
-  → transcribe_segment()   # POST Whisper → Verbose JSON mit Segment-Timestamps
-  → Regex-Splitting        # Phase-2: BOS-Endkennwörter aus config/ontology/regeln.yaml
-  → refine_transcription() # LLM: Dialektkorrektur, Sender/Empfänger, JSON (pro Chunk)
-  → group_into_conversations() + review_conversation()
-                           # Funkverkehr-Gruppierung (ENDE/Timeout) + LLM-Gesamt-Review je Gespräch
+  → preprocess_audio()       # pydub: Mono, 16 kHz, Peak-Norm −20 dBFS
+  → segment_audio()          # Silero-VAD (ONNX/CUDA), Fallback: Energy-VAD
+  → transcribe_segment()     # NUR STT: POST Whisper → Verbose JSON (pro Chunk, keine LLM-Calls)
+  --- STT-Phase fertig; ab hier gesamthafte LLM-Verarbeitung ---
+  → group_into_conversations()  # heuristische Vorgruppierung (Timing + ENDE im Rohtext) = Fallback
+  → segment_conversations()     # LLM-Grenzprüfung: verifiziert/korrigiert die Verkehrsgrenzen
+  → review_conversation()       # EIN LLM-Call pro Funkverkehr: Korrektur, Sender/Empfänger,
+                                 # Klassifikation, Splitting/Merging, rückwirkende Konsistenz
   → Export (JSON + PDF)
 ```
+
+**Performance-Designentscheidung:** Früher lief pro VAD-Segment ein eigener LLM-`refine`-Call (+ volle Ontologie im Prompt) plus ein zweiter Review-Call je Verkehr → N+M Calls. Jetzt läuft die LLM-Verarbeitung **gesamthaft pro Funkverkehr**: 1 Grenzprüfungs-Call + M Veredelungs-Calls. Die Ontologie wird je Verkehr statt je Segment übertragen. `refine_transcription()` existiert weiterhin (Unit-Tests), wird im Haupt-Pfad aber nicht mehr aufgerufen.
 
 **Backend-Module** (`src/backend/`):
 - `audio_file.py` — Pydub-Pipeline (Mono, 16 kHz), Peak-Normalisierung, `AudioChunk`-Dataclass, Silero-VAD + Energy-Fallback, `segment_audio()` / `segment_file()`
 - `stt_client.py` — POST an Whisper; erwartet verbose Response (`segments` + `words`); wrapping falls nur `{"text":...}` zurückkommt; exponentieller Backoff (2s, 4s)
-- `llm_client.py` — exakter BOS-System-Prompt (aus requirements); Payload mit `"format":"json"`, `temperature:0.0`; JSON-Validierungsschleife (max. 2 Korrekturversuche); `UNBEKANNT`-Fallback; `split_by_keywords()` für Regex-Segmentierung (Phase 2); `review_conversation()` für den Funkverkehr-Gesamt-Review (darf Funksprüche teilen/zusammenführen, korrigiert rückwirkend)
-- `conversation.py` — `group_into_conversations()` (Gruppierung in Funkverkehre per ENDE-Keyword / Zeit-Timeout) + `ends_conversation()`
+- `llm_client.py` — exakter BOS-System-Prompt; Payload mit `"format":"json"`, `temperature:0.0`; JSON-Validierungsschleife (max. 2 Korrekturversuche); `UNBEKANNT`-Fallback; `split_by_keywords()` (Regex-Segmentierung); `segment_conversations()` für die LLM-Grenzprüfung (Rohsegmente → verifizierte Funkverkehr-Partition; Fallback bei ungültigem JSON); `review_conversation()` für die gesamthafte Veredelung je Verkehr (darf teilen/zusammenführen, korrigiert rückwirkend); `_get_review_max_tokens()` (Token-Budget der Verkehrs-Calls, Default = `max_tokens`); `refine_transcription()` (per-Segment, nur noch Tests/Self-Healing)
+- `conversation.py` — `group_into_conversations()` (heuristische Vorgruppierung per ENDE-Keyword / Zeit-Timeout) + `ends_conversation()` (prüft context_tags, refined_text **und raw_text**, da die Gruppierung vor der LLM-Veredelung läuft)
 - `exporter.py` — `export_json()` (neues Schema mit `transmission_id`, `timestamp_relative`, etc.); `export_pdf()` (Helvetica, DIN A4, 15mm Rand, `KeepTogether`-Timeline); `build_evaluation_export()` (ein JSON pro Audiodatei mit `text_raw` = roher STT-Output und `text` = LLM-korrigierter Text, für externe Evaluierung)
 
 **Frontend** (`src/frontend/`):

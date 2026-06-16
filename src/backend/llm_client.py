@@ -165,6 +165,14 @@ def _get_history_size() -> int:
     return int(_get_llm_config().get("context_window_history_size", 5))
 
 
+def _get_review_max_tokens() -> int:
+    """Token-Budget für die gesamthaften Funkverkehr-Calls (Grenzprüfung + Review).
+    Der Output ist ein JSON-Array mehrerer Funksprüche; standardmäßig wird das
+    allgemeine max_tokens-Budget verwendet, optional separat via review_max_tokens."""
+    cfg = _get_llm_config()
+    return int(cfg.get("review_max_tokens", cfg.get("max_tokens", 2048)))
+
+
 def _build_prompt(
     raw_text: str,
     user_context: str = "",
@@ -211,7 +219,7 @@ def _retry_post(post_fn, label: str, max_retries: int = 3) -> str:
     raise RuntimeError(f"LLM failed after {max_retries} attempts")
 
 
-def _post_local(prompt: str) -> str:
+def _post_local(prompt: str, max_tokens: Optional[int] = None) -> str:
     """Ollama-Pfad: native /api/generate, Payload mit format=json."""
     url = _get_llm_url()
     model = _get_llm_model()
@@ -223,7 +231,7 @@ def _post_local(prompt: str) -> str:
         "prompt": prompt,
         "options": {
             "temperature": float(cfg.get("temperature", 0.0)),
-            "num_predict": int(cfg.get("max_tokens", 1024)),
+            "num_predict": int(max_tokens or cfg.get("max_tokens", 1024)),
         },
         "stream": False,
         "format": "json",
@@ -239,7 +247,7 @@ def _post_local(prompt: str) -> str:
     return _retry_post(_do, "LLM (local)")
 
 
-def _post_openrouter(prompt: str) -> str:
+def _post_openrouter(prompt: str, max_tokens: Optional[int] = None) -> str:
     """OpenRouter-Pfad: OpenAI-kompatibles /chat/completions mit response_format json_object."""
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
@@ -263,7 +271,7 @@ def _post_openrouter(prompt: str) -> str:
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": float(cfg.get("temperature", 0.0)),
-        "max_tokens": int(cfg.get("max_tokens", 1024)),
+        "max_tokens": int(max_tokens or cfg.get("max_tokens", 1024)),
         "response_format": {"type": "json_object"},
         # OpenRouter liefert damit die Kosten im usage-Feld der Antwort.
         "usage": {"include": True},
@@ -273,6 +281,13 @@ def _post_openrouter(prompt: str) -> str:
         resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
         if resp.status_code == 200:
             data = resp.json()
+            # OpenRouter liefert Provider-Fehler teils mit HTTP 200 im Body. Das ist
+            # NICHT durch Retry/Korrektur behebbar -> klar melden statt verschlucken.
+            if isinstance(data, dict) and data.get("error"):
+                err = data["error"]
+                msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+                logger.warning("LLM (online) provider error (HTTP 200 body): %s", str(err)[:500])
+                raise RuntimeError(f"LLM (online) Provider-Fehler: {msg}")
             _record_cost((data.get("usage") or {}).get("cost"))
             try:
                 return data["choices"][0]["message"]["content"] or ""
@@ -290,11 +305,11 @@ def _post_openrouter(prompt: str) -> str:
     return _retry_post(_do, "LLM (online)")
 
 
-def _http_post(prompt: str) -> str:
+def _http_post(prompt: str, max_tokens: Optional[int] = None) -> str:
     """Versendet Prompt an konfigurierten LLM-Backend (local|online)."""
     if _get_mode() == "online":
-        return _post_openrouter(prompt)
-    return _post_local(prompt)
+        return _post_openrouter(prompt, max_tokens)
+    return _post_local(prompt, max_tokens)
 
 
 def _validate_schema(data: dict) -> bool:
@@ -518,16 +533,114 @@ def review_conversation(transmissions: List[dict], user_context: str = "") -> di
 
     _reset_cost_state()
     try:
-        response_text = _http_post(prompt)
+        response_text = _http_post(prompt, max_tokens=_get_review_max_tokens())
     except RuntimeError as e:
         logger.warning("Conversation review failed (HTTP): %s", e)
-        return {"transmissions": None, "cost_usd": _review_cost()}
+        return {"transmissions": None, "cost_usd": _review_cost(), "error": str(e)}
 
     parsed = _parse_llm_json(response_text)
     items = parsed.get("transmissions") if isinstance(parsed, dict) else None
-    if not isinstance(items, list) or not items or not all(_valid_review_item(it) for it in items):
-        logger.warning("Conversation review returned invalid schema; keeping originals.")
-        return {"transmissions": None, "cost_usd": _review_cost()}
+    # Tolerant: gültige Einträge behalten, fehlerhafte einzeln verwerfen. Nur wenn
+    # KEIN Eintrag gültig ist, Originale beibehalten.
+    valid = [it for it in items if _valid_review_item(it)] if isinstance(items, list) else []
+    if not valid:
+        logger.warning("Conversation review returned no valid items; keeping originals. Raw: %s",
+                       (response_text or "")[:300])
+        return {"transmissions": None, "cost_usd": _review_cost(),
+                "error": "LLM lieferte kein gültiges JSON-Ergebnis"}
 
-    cleaned = [_normalize_review_item(it, time_range) for it in items]
+    cleaned = [_normalize_review_item(it, time_range) for it in valid]
     return {"transmissions": cleaned, "cost_usd": _review_cost()}
+
+
+# ---------------------------------------------------------------------------
+# Funkverkehr-Grenzprüfung (LLM verifiziert die Gruppierung der Rohsegmente)
+# ---------------------------------------------------------------------------
+
+CONVERSATION_SPLIT_PROMPT = """\
+SYSTEM:
+Du bist eine hochpräzise Analyse-Einheit für den österreichischen BOS-Sprechfunk (Feuerwehr, Rettung, Bundesheer). Dir liegt eine zeitlich geordnete Liste einzelner Funksprüche (rohes STT-Transkript) vor.
+
+AUFGABE: Gruppiere die Funksprüche in zusammenhängende FUNKVERKEHRE (Gespräche). Verlasse dich NICHT allein auf das Schlüsselwort "ENDE" — berücksichtige Sender/Empfänger, Thema, Rufaufbau ("X von Y, kommen") und zeitlichen Abstand. Ein neuer Verkehr beginnt typischerweise mit einem neuen Rufaufbau oder einem klaren Themen-/Beteiligtenwechsel; ein Verkehr schließt oft mit "ENDE".
+
+STRIKTE REGELN:
+1. Jeder Funkspruch (per Nummer) gehört zu GENAU EINEM Verkehr.
+2. Bewahre die chronologische Reihenfolge; ein Verkehr ist ein zusammenhängender Block aufeinanderfolgender Nummern.
+3. Verwende ALLE Nummern von 1 bis {n}, lasse keine aus und erfinde keine.
+4. Erfinde keine Inhalte; nutze ausschließlich die vorliegenden Funksprüche.
+5. OUTPUT: Antworte AUSSCHLIESSLICH mit validem JSON dieser Form (keine Erklärungen, kein Markdown):
+{{"conversations": [[1, 2, 3], [4, 5]]}}
+
+MANUELLER USER-KONTEXT:
+{user_context}
+
+FUNKSPRÜCHE (chronologisch, [Nr] start-end | RAW):
+{segments}"""
+
+
+def _render_raw_segments(transmissions: List[dict]) -> str:
+    lines = []
+    for i, tx in enumerate(transmissions, 1):
+        tr = tx.get("timestamp_relative") or {}
+        lines.append(
+            f"[{i}] {tr.get('start', 0.0)}-{tr.get('end', 0.0)} | "
+            f"\"{tx.get('raw_text', '')}\""
+        )
+    return "\n".join(lines)
+
+
+def _valid_partition(groups: Any, n: int) -> bool:
+    """True, wenn ``groups`` eine vollständige Partition von 1..n ist
+    (jede Nummer genau einmal, nichts Fremdes)."""
+    if not isinstance(groups, list) or not groups:
+        return False
+    seen: List[int] = []
+    for g in groups:
+        if not isinstance(g, list) or not g:
+            return False
+        for idx in g:
+            if not isinstance(idx, int):
+                return False
+            seen.append(idx)
+    return sorted(seen) == list(range(1, n + 1))
+
+
+def segment_conversations(transmissions: List[dict], user_context: str = "") -> dict:
+    """Lässt das LLM die Gruppierung der Rohsegmente in Funkverkehre verifizieren.
+
+    ``transmissions`` ist die chronologische Liste der Content-Funksprüche
+    (ohne Squelch). Rückgabe:
+    ``{"groups": [[tx, ...], ...] | None, "cost_usd": float|None}``.
+    Bei ungültiger/fehlender LLM-Antwort ist ``groups`` None — der Aufrufer
+    fällt dann auf die heuristische Gruppierung zurück.
+    """
+    content = [tx for tx in transmissions if (tx.get("raw_text") or "").strip()]
+    if len(content) < 2:
+        # Nichts zu trennen — alles ein Verkehr.
+        return {"groups": [content] if content else None, "cost_usd": 0.0}
+
+    prompt = CONVERSATION_SPLIT_PROMPT.format(
+        n=len(content),
+        user_context=user_context or "Kein zusätzlicher Kontext.",
+        segments=_render_raw_segments(content),
+    )
+
+    _reset_cost_state()
+    try:
+        response_text = _http_post(prompt, max_tokens=_get_review_max_tokens())
+    except RuntimeError as e:
+        logger.warning("Conversation split failed (HTTP): %s", e)
+        return {"groups": None, "cost_usd": _review_cost()}
+
+    parsed = _parse_llm_json(response_text)
+    raw_groups = parsed.get("conversations") if isinstance(parsed, dict) else None
+    if not _valid_partition(raw_groups, len(content)):
+        logger.warning("Conversation split returned invalid partition; falling back to heuristic.")
+        return {"groups": None, "cost_usd": _review_cost()}
+
+    # Indizes (1-basiert) zu Funkspruch-Gruppen auflösen; Gruppen chronologisch ordnen.
+    groups = [
+        [content[idx - 1] for idx in sorted(g)]
+        for g in sorted(raw_groups, key=lambda g: min(g))
+    ]
+    return {"groups": groups, "cost_usd": _review_cost()}

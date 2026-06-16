@@ -94,7 +94,7 @@ def _render_upload():
 def _process_uploaded_files():
     from backend.audio_file import preprocess_audio, segment_audio
     from backend.stt_client import transcribe_segment, get_effective_model_name as _stt_model_name
-    from backend.llm_client import refine_transcription, get_effective_model_name as _llm_model_name
+    from backend.llm_client import get_effective_model_name as _llm_model_name
 
     uploaded = st.session_state.get("uploaded_files", [])
     if not uploaded:
@@ -165,62 +165,39 @@ def _process_uploaded_files():
 
                 done = (i * n_chunks + j + 1) / (total_files * max(n_chunks, 1))
 
-                if len(raw_text.strip()) < 5:
-                    logger.info("Segment %s chunk %d: raw_text zu kurz (%d Zeichen), LLM übersprungen.",
-                                uploaded_file.name, j, len(raw_text.strip()))
-                    status_box.write(
-                        f"⏭️ {seg_label}: kein verwertbarer Text (Squelch/Rauschen), LLM übersprungen."
-                    )
-                    tx = {
-                        "transmission_id": str(uuid.uuid4()),
-                        "source_file": uploaded_file.name,
-                        "timestamp_relative": {"start": global_start, "end": global_end},
-                        "timestamp_formatted": (
-                            f"{_fmt(chunk.start_time)} - {_fmt(chunk.end_time)}"
-                        ),
-                        "raw_text": "",
-                        "refined_text": "[Kein Text erkannt — mögliches Squelch/Rauschen]",
-                        "entities": {"sender": "UNBEKANNT", "receiver": "UNBEKANNT"},
-                        "message_type": "Meldung",
-                        "priority": "NORMAL",
-                        "context_tags": [],
-                    }
-                    transmissions.append(tx)
-                    progress.progress(min(done, 1.0), text=f"{uploaded_file.name} – Segment {j + 1}/{n_chunks}")
-                    continue
-
-                status_box.write(f"📝 {seg_label} STT: „{raw_text[:90]}“")
-                status_box.write(f"🤖 {seg_label}: LLM-Veredelung…")
-                t0 = time.perf_counter()
-                llm_result = _refine_with_context(raw_text, user_context, transmissions)
-                stats["llm_runtime_seconds"] += time.perf_counter() - t0
-                stats["llm_cost_usd"] = _add_cost(
-                    stats["llm_cost_usd"], llm_result.get("cost_usd")
-                )
-
-                tx = {
+                # Reines STT — keine LLM-Veredelung pro Segment mehr. Die
+                # Korrektur/Klassifikation erfolgt gesamthaft pro Funkverkehr
+                # nach Abschluss der STT-Phase (_refine_conversations).
+                base = {
                     "transmission_id": str(uuid.uuid4()),
                     "source_file": uploaded_file.name,
                     "timestamp_relative": {"start": global_start, "end": global_end},
                     "timestamp_formatted": (
                         f"{_fmt(chunk.start_time)} - {_fmt(chunk.end_time)}"
                     ),
-                    "raw_text": raw_text,
-                    "refined_text": llm_result.get("clean_text", raw_text),
-                    "entities": {
-                        "sender": llm_result.get("sender", "UNBEKANNT"),
-                        "receiver": llm_result.get("receiver", "UNBEKANNT"),
-                    },
-                    "message_type": llm_result.get("message_type", "Meldung"),
-                    "priority": llm_result.get("priority", "NORMAL"),
-                    "context_tags": llm_result.get("keywords", []),
+                    "entities": {"sender": "UNBEKANNT", "receiver": "UNBEKANNT"},
+                    "message_type": "Meldung",
+                    "priority": "NORMAL",
+                    "context_tags": [],
                 }
-                transmissions.append(tx)
-                status_box.write(
-                    f"✅ {seg_label}: {tx['entities']['sender']} → {tx['entities']['receiver']} "
-                    f"({tx['message_type']}, {tx['priority']})"
-                )
 
+                if len(raw_text.strip()) < 5:
+                    logger.info("Segment %s chunk %d: raw_text zu kurz (%d Zeichen), als Squelch markiert.",
+                                uploaded_file.name, j, len(raw_text.strip()))
+                    status_box.write(
+                        f"⏭️ {seg_label}: kein verwertbarer Text (Squelch/Rauschen)."
+                    )
+                    tx = {
+                        **base,
+                        "raw_text": "",
+                        "refined_text": "[Kein Text erkannt — mögliches Squelch/Rauschen]",
+                    }
+                else:
+                    status_box.write(f"📝 {seg_label} STT: „{raw_text[:90]}“")
+                    # refined_text vorläufig = raw_text (wird beim Verkehrs-Review ersetzt).
+                    tx = {**base, "raw_text": raw_text, "refined_text": raw_text}
+
+                transmissions.append(tx)
                 progress.progress(min(done, 1.0), text=f"{uploaded_file.name} – Segment {j + 1}/{n_chunks}")
 
             session_offset += file_duration
@@ -253,10 +230,11 @@ def _process_uploaded_files():
             f"LLM {stats['llm_runtime_seconds']}s{_cost_hint}"
         )
 
-    # Funkverkehr-Gruppierung + Gesamt-Review (Feedback-Loop über jedes Gespräch)
+    # STT-Phase abgeschlossen — jetzt Funkverkehre abgrenzen (LLM-Grenzprüfung)
+    # und jeden Verkehr gesamthaft in EINEM LLM-Call veredeln.
     if transmissions:
-        status_box.update(label="Funkverkehr-Review…")
-        transmissions = _review_conversations(transmissions, user_context, file_stats, status_box)
+        status_box.update(label="Funkverkehr-Veredelung…")
+        transmissions = _refine_conversations(transmissions, user_context, file_stats, status_box)
 
     parties = sorted({
         p
@@ -333,75 +311,89 @@ def _build_reviewed_transmissions(reviewed: list, content: list, session_id: str
     return out
 
 
-def _review_conversations(transmissions: list, user_context: str,
+def _attribute_llm_cost(file_stats: dict, src: str, dt: float, cost) -> None:
+    """Schreibt LLM-Laufzeit (dt) und -Kosten einem File in file_stats gut."""
+    if src not in file_stats:
+        return
+    if dt:
+        file_stats[src]["llm_runtime_seconds"] = round(
+            file_stats[src].get("llm_runtime_seconds", 0.0) + dt, 2)
+    new_cost = _add_cost(file_stats[src].get("llm_cost_usd"), cost)
+    file_stats[src]["llm_cost_usd"] = round(new_cost, 6) if new_cost is not None else None
+
+
+def _attach_squelch(refined: list, squelch: list) -> None:
+    """Ordnet jeden Squelch-Eintrag dem zeitlich nächsten veredelten Funkspruch
+    zu (übernimmt dessen session_id)."""
+    if not refined:
+        sid = str(uuid.uuid4())
+        for s in squelch:
+            s["session_id"] = sid
+        return
+    for s in squelch:
+        ss = s["timestamp_relative"]["start"]
+        nearest = min(refined, key=lambda t: abs(t["timestamp_relative"]["start"] - ss))
+        s["session_id"] = nearest["session_id"]
+
+
+def _refine_conversations(transmissions: list, user_context: str,
                           file_stats: dict, status_box) -> list:
-    """Gruppiert die Funksprüche in Funkverkehre und lässt jeden abgeschlossenen
-    Verkehr gesamthaft vom LLM erneut prüfen (Feedback-Loop)."""
+    """Grenzt die Rohsegmente in Funkverkehre ab (Heuristik + LLM-Grenzprüfung)
+    und veredelt jeden Verkehr gesamthaft in EINEM LLM-Call."""
     from backend.conversation import group_into_conversations
-    from backend.llm_client import review_conversation
+    from backend.llm_client import review_conversation, segment_conversations
 
-    groups = group_into_conversations(transmissions, _get_session_timeout())
-    status_box.write(f"🧩 {len(groups)} Funkverkehr(e) erkannt — Gesamt-Review läuft…")
+    content = [tx for tx in transmissions if (tx.get("raw_text") or "").strip()]
+    squelch = [tx for tx in transmissions if not (tx.get("raw_text") or "").strip()]
 
+    if not content:
+        sid = str(uuid.uuid4())
+        for tx in squelch:
+            tx["session_id"] = sid
+        return squelch
+
+    # 1. Heuristische Vorgruppierung (Timing + ENDE im Rohtext) — dient als Fallback.
+    heuristic = group_into_conversations(content, _get_session_timeout())
+
+    # 2. LLM-Grenzprüfung: verifiziert/korrigiert die Verkehrsgrenzen (nicht nur ENDE).
+    status_box.write("🧩 LLM prüft die Funkverkehr-Grenzen…")
+    t0 = time.perf_counter()
+    seg = segment_conversations(content, user_context)
+    _attribute_llm_cost(file_stats, _dominant_source(content),
+                        time.perf_counter() - t0, seg.get("cost_usd"))
+    groups = seg.get("groups") or heuristic
+    if seg.get("groups"):
+        status_box.write(f"✅ {len(groups)} Funkverkehr(e) vom LLM bestätigt/korrigiert.")
+    else:
+        status_box.write(f"⚠️ LLM-Grenzprüfung ohne Ergebnis — heuristische Gruppierung ({len(groups)}).")
+
+    # 3. Jeden Verkehr gesamthaft veredeln (ein LLM-Call pro Funkverkehr).
     result: list = []
     for gi, group in enumerate(groups, 1):
         session_id = str(uuid.uuid4())
-        content = [tx for tx in group if (tx.get("raw_text") or "").strip()]
-        squelch = [tx for tx in group if not (tx.get("raw_text") or "").strip()]
-
-        # Zu kleine Verkehre nicht erneut prüfen — nur Session-Zuordnung setzen.
-        if len(content) < 2:
-            for tx in group:
-                tx["session_id"] = session_id
-            result.extend(group)
-            continue
-
-        status_box.write(f"🔁 Funkverkehr {gi}/{len(groups)}: {len(content)} Funksprüche werden gesamthaft geprüft…")
+        status_box.write(f"🔁 Funkverkehr {gi}/{len(groups)}: {len(group)} Funksprüche werden veredelt…")
         t0 = time.perf_counter()
-        rev = review_conversation(content, user_context)
-        dt = time.perf_counter() - t0
-
-        src = _dominant_source(content)
-        if src in file_stats:
-            file_stats[src]["llm_runtime_seconds"] = round(
-                file_stats[src].get("llm_runtime_seconds", 0.0) + dt, 2)
-            file_stats[src]["llm_cost_usd"] = _add_cost(
-                file_stats[src].get("llm_cost_usd"), rev.get("cost_usd"))
-            if file_stats[src]["llm_cost_usd"] is not None:
-                file_stats[src]["llm_cost_usd"] = round(file_stats[src]["llm_cost_usd"], 6)
+        rev = review_conversation(group, user_context)
+        _attribute_llm_cost(file_stats, _dominant_source(group),
+                            time.perf_counter() - t0, rev.get("cost_usd"))
 
         reviewed = rev.get("transmissions")
         if not reviewed:
             for tx in group:
                 tx["session_id"] = session_id
             result.extend(group)
-            status_box.write(f"⚠️ Funkverkehr {gi}: Review ohne Ergebnis — Originale behalten.")
+            err = rev.get("error") or "kein gültiges LLM-Ergebnis"
+            status_box.write(f"⚠️ Funkverkehr {gi}: Veredelung fehlgeschlagen ({err}) — Rohtext behalten.")
+            st.warning(f"LLM-Veredelung für Funkverkehr {gi} fehlgeschlagen: {err}")
             continue
 
-        new_txs = _build_reviewed_transmissions(reviewed, content, session_id)
-        for tx in squelch:
-            tx["session_id"] = session_id
-        merged = sorted(new_txs + squelch, key=lambda t: t["timestamp_relative"]["start"])
-        result.extend(merged)
-        status_box.write(f"✅ Funkverkehr {gi}: {len(content)} → {len(new_txs)} Funksprüche nach Review.")
+        new_txs = _build_reviewed_transmissions(reviewed, group, session_id)
+        result.extend(new_txs)
+        status_box.write(f"✅ Funkverkehr {gi}: {len(group)} → {len(new_txs)} Funksprüche nach Veredelung.")
 
-    return result
-
-
-def _refine_with_context(raw_text: str, user_context: str, history: list) -> dict:
-    from backend.llm_client import refine_transcription
-
-    try:
-        return refine_transcription(
-            raw_text=raw_text,
-            user_context=user_context,
-            previous_transmissions=history,
-        )
-    except Exception as e:
-        _log_error(f"LLM refinement failed: {e}")
-        st.warning(f"Segment ohne LLM-Veredelung (Dienst nicht erreichbar): {e}")
-        return {"clean_text": raw_text, "sender": "UNBEKANNT", "receiver": "UNBEKANNT",
-                "message_type": "Meldung", "priority": "NORMAL", "keywords": []}
+    # 4. Squelch den Verkehren zeitlich zuordnen und alles chronologisch sortieren.
+    _attach_squelch(result, squelch)
+    return sorted(result + squelch, key=lambda t: t["timestamp_relative"]["start"])
 
 
 # ---------------------------------------------------------------------------
