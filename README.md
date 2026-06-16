@@ -1,4 +1,7 @@
-# ARCTA
+
+<p align="center">
+  <img src="assets/logo.png" width="200"/>
+</p>
 
 **Automated Radio Communication Transcription & Analysis** — eine lokale
 Streamlit-Anwendung zur automatisierten Transkription, Strukturierung und Analyse
