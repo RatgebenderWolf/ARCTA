@@ -1,7 +1,8 @@
 
 <p align="center">
-  <img src="assets/logo.png" width="200"/>
+  <img src="assets/logo.png" width="500"/>
 </p>
+
 
 **Automated Radio Communication Transcription & Analysis** — eine lokale
 Streamlit-Anwendung zur automatisierten Transkription, Strukturierung und Analyse
