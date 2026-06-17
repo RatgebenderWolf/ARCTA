@@ -12,6 +12,10 @@ from dotenv import load_dotenv
 
 SRC_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SRC_DIR))
+
+# Anwendungsversion — bei jeder Änderung mit CHANGELOG.md synchron halten.
+APP_VERSION = "0.2.0"
+
 WORK_DIR = SRC_DIR.parent / "work"
 os.makedirs(str(WORK_DIR), exist_ok=True)
 
@@ -45,12 +49,34 @@ if "pipeline_step" not in st.session_state:
     st.session_state.uploaded_files = []
     st.session_state.processing = False
 
-from frontend.views import render_phase  # noqa: E402
+from frontend.views import render_phase, render_settings_sidebar  # noqa: E402
 
+
+def _apply_runtime_overrides():
+    """Wendet die Sitzungs-Einstellungen (Einstellungsseite) als Prozess-Override an.
+
+    Wird bei jedem Rerun NACH ``load_dotenv`` aufgerufen, damit die UI-Auswahl die
+    Werte aus ``.env`` / ``config.yaml`` für diese Sitzung übersteuert. Es wird nichts
+    auf Platte geschrieben — nach einem Neustart gelten wieder die Datei-Defaults.
+    """
+    ss = st.session_state
+    for state_key, env_key in (
+        ("set_stt_mode", "STT_MODE"),
+        ("set_stt_model", "STT_ONLINE_MODEL"),
+        ("set_llm_mode", "LLM_MODE"),
+        ("set_llm_model", "LLM_ONLINE_MODEL"),
+    ):
+        value = ss.get(state_key)
+        if value:
+            os.environ[env_key] = str(value)
+
+
+_apply_runtime_overrides()
 render_phase()
 
+render_settings_sidebar()
 st.sidebar.divider()
-st.sidebar.caption(f"ARCTA v0.2.0 | Schritt: {st.session_state.pipeline_step}")
+st.sidebar.caption(f"ARCTA v{APP_VERSION} | Schritt: {st.session_state.pipeline_step}")
 
 try:
     import yaml as _yaml
@@ -59,8 +85,9 @@ try:
 
     with open(SRC_DIR.parent / "config" / "config.yaml", "r", encoding="utf-8") as _f:
         _cfg = _yaml.safe_load(_f)
-    _stt_mode = str(_cfg.get("stt_service", {}).get("mode", "local")).lower()
-    _llm_mode = str(_cfg.get("llm_service", {}).get("mode", "local")).lower()
+    # Effektiver Modus respektiert den Sitzungs-Override (STT_MODE / LLM_MODE).
+    _stt_mode = os.getenv("STT_MODE", str(_cfg.get("stt_service", {}).get("mode", "local"))).lower()
+    _llm_mode = os.getenv("LLM_MODE", str(_cfg.get("llm_service", {}).get("mode", "local"))).lower()
     # Effektive Modellnamen (respektiert .env-Overrides STT_ONLINE_MODEL / LLM_ONLINE_MODEL)
     _stt_model = _stt_effective_model()
     _llm_model = _llm_effective_model()

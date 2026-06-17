@@ -1,0 +1,68 @@
+# Changelog
+
+Alle nennenswerten Änderungen an **ARCTA** werden in dieser Datei dokumentiert.
+
+Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
+die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
+
+> **Pflege:** Vor jedem `git push` mit einer Änderung wird hier ein Eintrag ergänzt
+> (nicht nur in der Commit-Message). Die Version in `src/main.py` (`APP_VERSION`)
+> wird bei jedem Release-Bump mit der obersten Version dieser Datei synchron gehalten.
+> Noch nicht veröffentlichte Änderungen sammeln sich unter **[Unreleased]**.
+
+## [Unreleased]
+
+### Hinzugefügt
+- `CHANGELOG.md` (diese Datei) als Release-Notes-Verlauf.
+- `APP_VERSION`-Konstante in `src/main.py`; die Sidebar-Anzeige liest die Version
+  von dort statt einer hartkodierten Zeichenkette.
+- **Einstellungs-Panel in der Sidebar** (`render_settings_sidebar()`): Modus
+  (local/online) je Service (STT/LLM) umschaltbar und Online-Modell aus einer fix
+  definierten Liste wählbar. Die Auswahl gilt **nur für die laufende Sitzung**
+  (session_state → Prozess-Override via `os.environ`), wird nicht gespeichert und
+  fällt nach einem Neustart auf `config.yaml`/`.env` zurück.
+- Modus-Overrides `STT_MODE` / `LLM_MODE` (Laufzeit/Sitzung) vor der Config in
+  `stt_client._get_mode()` / `llm_client._get_mode()`.
+
+## [0.2.0] - 2026-06-17
+
+### Geändert
+- **Pipeline-Umbau (Performance):** Die LLM-Verarbeitung läuft nicht mehr pro
+  VAD-Segment, sondern gesamthaft pro Funkverkehr. Statt N+M LLM-Calls fallen nur
+  noch 1 Grenzprüfungs-Call + M Veredelungs-Calls an; die Ontologie wird je
+  Verkehr statt je Segment übertragen. STT läuft zuerst über alle Segmente,
+  das LLM erst am Ende gebündelt.
+
+### Hinzugefügt
+- **LLM-Grenzprüfung der Funkverkehre** (`segment_conversations()`): verifiziert
+  die Trennung der Gespräche zusätzlich zur Heuristik (nicht mehr nur per
+  STT-„ENDE"/Timeout); fällt bei ungültiger Partition auf die Heuristik zurück.
+- `_get_review_max_tokens()` und durchgereichtes `max_tokens` für die
+  Veredelungs-Calls (Default = konfiguriertes `max_tokens`).
+- `ends_conversation()` prüft jetzt auch den Rohtext (`raw_text`), da die
+  Gruppierung vor der LLM-Veredelung läuft.
+
+### Behoben
+- `.env`-Modell-Overrides wirken jetzt (`load_dotenv(..., override=True)`); die
+  Sidebar zeigt das effektive Modell statt des Config-Defaults.
+- OpenRouter-Provider-Fehler, die als HTTP 200 mit Error-Body kommen, werden
+  erkannt und in der UI gemeldet; tolerantere Review-Validierung verhindert
+  stillen Roh-Fallback.
+
+## [0.1.0] - 2026-06-13
+
+### Hinzugefügt
+- Lokale Streamlit-Pipeline: Audio-Vorverarbeitung (Mono, 16 kHz, Peak-Norm),
+  Silero-VAD-Segmentierung, Whisper-STT, Ollama-LLM-Veredelung, JSON/PDF-Export.
+- Heuristische Funkverkehr-Gruppierung (`group_into_conversations()`) und
+  per-Verkehr-Review-Loop (`review_conversation()`).
+- Optionaler **Online-Modus** je Service über OpenRouter (STT + LLM).
+- Ontologie auf drei Dateien aufgeteilt (`regeln.yaml`, `funkbegriffe.yaml`,
+  `lokal.yaml`); zur Laufzeit gemergt.
+- **Evaluierungs-Export** pro Audiodatei (`text_raw` vs. `text`) inkl.
+  Laufzeit-, Kosten- und Kontext-Metadaten.
+- Dokumentation: `README.md`, `docs/architecture.md`, `docs/requirements.md`.
+
+[Unreleased]: https://github.com/RatgebenderWolf/ARCTA/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/RatgebenderWolf/ARCTA/releases/tag/v0.2.0
+[0.1.0]: https://github.com/RatgebenderWolf/ARCTA/releases/tag/v0.1.0

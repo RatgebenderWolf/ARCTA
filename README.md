@@ -32,6 +32,9 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
   Konsistenz) — STT läuft zuerst über alle Segmente, das LLM erst am Ende gebündelt
 - 🤖 **LLM-Veredelung** via Ollama (lokal) oder OpenRouter: Dialektkorrektur,
   Sender/Empfänger-Erkennung, Klassifikation (Nachrichtentyp & Priorität)
+- ⚙️ **Sitzungs-Einstellungen:** Sidebar-Panel zum Umschalten von Modus (local/online)
+  und Online-Modell je Service (STT/LLM) aus fixer Auswahlliste — gilt nur für die
+  laufende Sitzung, wird nicht gespeichert
 - 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing
 - 📄 **Export:** strukturiertes `output.json` + druckfähiges PDF-Protokoll (ReportLab)
 - 📊 **Evaluierungs-Export:** pro Audiodatei ein JSON mit rohem STT-Text (`text_raw`)
@@ -124,6 +127,12 @@ Für den Online-Modus zusätzlich `OPENROUTER_API_KEY` in `.env` setzen und in
 - **`.env`** — Endpoints, Modell-Overrides, `OPENROUTER_API_KEY`, Pfade
 
 Beide YAML-Dateien werden zur Laufzeit geladen — kein Neustart nötig bei Änderungen.
+
+**Sitzungs-Einstellungen:** Über das Sidebar-Panel „⚙️ Einstellungen" lassen sich Modus
+(local/online) und Online-Modell je Service zur Laufzeit aus einer fixen Liste wählen.
+Diese Auswahl übersteuert `config.yaml`/`.env` **nur für die laufende Sitzung** und wird
+nicht persistiert; nach einem Neustart gelten wieder die Datei-Defaults. Precedence:
+Sidebar-Auswahl → `.env` → `config.yaml`.
 
 ---
 

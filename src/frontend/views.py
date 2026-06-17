@@ -21,6 +21,72 @@ WORK_DIR = Path(__file__).resolve().parent.parent.parent / "work"
 CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "config.yaml"
 logger = logging.getLogger("arcta.views")
 
+# Fix definierte Modell-Auswahl für die Einstellungsseite (Online-Modelle, OpenRouter).
+STT_MODEL_CHOICES = [
+    "mistralai/voxtral-mini-transcribe",
+    "microsoft/mai-transcribe-1.5",
+    "openai/gpt-4o-transcribe",
+]
+LLM_MODEL_CHOICES = [
+    "openai/gpt-5.5",
+    "google/gemini-3.5-flash",
+    "google/gemini-3.5-flash:nitro",
+    "qwen/qwen3.7-max",
+    "minimax/minimax-m3",
+    "xiaomi/mimo-v2.5-pro",
+    "deepseek/deepseek-v4-flash",
+]
+
+
+def _seed_state(key: str, value):
+    """Setzt einen Default in session_state, ohne eine vorhandene Auswahl zu überschreiben."""
+    if key not in st.session_state:
+        st.session_state[key] = value
+
+
+def _model_options(choices: list, current: str) -> list:
+    """Fixe Auswahlliste; ein abweichendes aktuelles Modell wird voran gestellt, damit es wählbar bleibt."""
+    return choices if current in choices else [current, *choices]
+
+
+def render_settings_sidebar():
+    """Sitzungs-Einstellungen: Modus (local/online) und Online-Modell je Service.
+
+    Persistiert NICHT auf Platte — die Auswahl liegt in session_state und wird in
+    ``main.py`` vor jedem Rerun als Prozess-Override (``os.environ``) angewandt. Nach
+    einem App-Neustart gelten wieder die Werte aus ``config.yaml`` / ``.env``.
+    """
+    from backend.stt_client import _get_mode as _stt_mode, _get_online_model as _stt_online_model
+    from backend.llm_client import _get_mode as _llm_mode, _get_online_model as _llm_online_model
+
+    # Defaults aus dem aktuell effektiven Zustand (respektiert bereits gesetzte Overrides).
+    _seed_state("set_stt_mode", _stt_mode() if _stt_mode() in ("local", "online") else "online")
+    _seed_state("set_stt_model", _stt_online_model())
+    _seed_state("set_llm_mode", _llm_mode() if _llm_mode() in ("local", "online") else "online")
+    _seed_state("set_llm_model", _llm_online_model())
+
+    with st.sidebar.expander("⚙️ Einstellungen", expanded=False):
+        st.caption("Gilt nur für diese Sitzung — wird nicht gespeichert.")
+
+        st.markdown("**STT (Spracherkennung)**")
+        st.radio("Modus", ["local", "online"], key="set_stt_mode", horizontal=True)
+        stt_opts = _model_options(STT_MODEL_CHOICES, st.session_state["set_stt_model"])
+        st.selectbox(
+            "Online-Modell", stt_opts, key="set_stt_model",
+            disabled=(st.session_state["set_stt_mode"] == "local"),
+            help="Nur im Online-Modus wirksam. Lokal läuft Whisper (REST).",
+        )
+
+        st.divider()
+        st.markdown("**LLM (Veredelung)**")
+        st.radio("Modus", ["local", "online"], key="set_llm_mode", horizontal=True)
+        llm_opts = _model_options(LLM_MODEL_CHOICES, st.session_state["set_llm_model"])
+        st.selectbox(
+            "Online-Modell", llm_opts, key="set_llm_model",
+            disabled=(st.session_state["set_llm_mode"] == "local"),
+            help="Nur im Online-Modus wirksam. Lokal läuft Ollama (config.yaml).",
+        )
+
 
 def _get_session_timeout() -> float:
     """Liest system.session_timeout_seconds aus config.yaml (Default 45s)."""

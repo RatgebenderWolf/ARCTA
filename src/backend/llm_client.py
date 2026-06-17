@@ -129,7 +129,8 @@ def _get_llm_config() -> dict:
 
 
 def _get_mode() -> str:
-    return str(_get_llm_config().get("mode", "local")).lower()
+    # LLM_MODE erlaubt einen Laufzeit-/Sitzungs-Override (Einstellungsseite) vor der Config.
+    return str(os.getenv("LLM_MODE", _get_llm_config().get("mode", "local"))).lower()
 
 
 def _get_llm_url() -> str:

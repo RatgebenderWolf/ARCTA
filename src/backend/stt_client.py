@@ -34,7 +34,8 @@ def _stt_cfg() -> dict:
 
 
 def _get_mode() -> str:
-    return str(_stt_cfg().get("mode", "local")).lower()
+    # STT_MODE erlaubt einen Laufzeit-/Sitzungs-Override (Einstellungsseite) vor der Config.
+    return str(os.getenv("STT_MODE", _stt_cfg().get("mode", "local"))).lower()
 
 
 def _get_stt_url() -> str:

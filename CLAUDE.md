@@ -56,6 +56,20 @@ in `.env`. Mischbetrieb (z. B. STT online + LLM lokal) ist erlaubt.
 
 Konfigurierbar in `config/config.yaml` oder `.env` (Vorlage: `.env.example`).
 
+**Sitzungs-Einstellungen (Sidebar-Panel „⚙️ Einstellungen", `views.render_settings_sidebar()`):**
+Modus (local/online) und Online-Modell je Service lassen sich zur Laufzeit umschalten.
+Die Modell-Auswahl stammt aus fix definierten Listen (`STT_MODEL_CHOICES` /
+`LLM_MODEL_CHOICES` in `views.py`). Die Auswahl gilt **nur für die laufende Sitzung**:
+sie liegt in `st.session_state` und wird in `main._apply_runtime_overrides()` bei jedem
+Rerun (nach `load_dotenv`) als Prozess-Override gesetzt — `STT_MODE`/`LLM_MODE` (Modus)
+und `STT_ONLINE_MODEL`/`LLM_ONLINE_MODEL` (Modell). Es wird **nichts** auf Platte
+geschrieben; nach einem Neustart gelten wieder `config.yaml`/`.env`.
+
+**Modell-/Modus-Precedence:** `_get_mode()` liest `STT_MODE`/`LLM_MODE` vor der Config;
+`_get_online_model()` liest `STT_ONLINE_MODEL`/`LLM_ONLINE_MODEL` vor der Config. D. h.
+gesetzte env-Werte (auch aus `.env`) gewinnen über `config.yaml`, und das Sidebar-Panel
+übersteuert beides für die Sitzung.
+
 ## Architektur & Pipeline
 
 ```
@@ -166,6 +180,10 @@ Der LLM-Prompt erzeugt `clean_text`/`refined_text` ohne Korrektur-Markierungen; 
 
 - Commit nach jedem Feature-Teilabschnitt, nachdem die zugehörigen `pytest`-Tests `PASSED` sind
 - Bei Testfehler: max. 2 Korrekturversuche → danach `git checkout -- .` und alternativen Ansatz wählen
+- **Vor jedem `git push` mit einer Änderung:** Eintrag in `CHANGELOG.md` ergänzen
+  (unter `[Unreleased]`, kategorisiert in Hinzugefügt/Geändert/Behoben) — nicht nur
+  in der Commit-Message. Bei einem Versions-Bump `[Unreleased]` zu einer datierten
+  Version machen und `APP_VERSION` in `src/main.py` synchron ziehen.
 
 ## Bereinigung & Logging
 

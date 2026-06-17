@@ -56,6 +56,14 @@ Ontologie je Verkehr statt je Segment).
 Der aktive Modus wird je Service in `config/config.yaml` (`stt_service.mode` /
 `llm_service.mode`) gesetzt. Online-Modus benötigt `OPENROUTER_API_KEY` in `.env`.
 
+**Sitzungs-Override:** Das Sidebar-Panel „⚙️ Einstellungen"
+(`views.render_settings_sidebar()`) erlaubt das Umschalten von Modus und Online-Modell
+je Service zur Laufzeit. Die Auswahl liegt in `st.session_state` und wird in
+`main._apply_runtime_overrides()` bei jedem Rerun als Prozess-Override gesetzt
+(`STT_MODE`/`LLM_MODE`, `STT_ONLINE_MODEL`/`LLM_ONLINE_MODEL`). Sie gilt nur für die
+laufende Sitzung und wird nicht persistiert. Precedence der Resolver
+(`_get_mode()`/`_get_online_model()`): env (Sidebar/`.env`) → `config.yaml`.
+
 ## Konfiguration & Ontologie
 - `config/config.yaml` — Modelle, Endpoints, Modus, Timeouts, Audio-Parameter
 - `config/ontology/` — Single Source of Truth, aufgeteilt in drei Dateien:
