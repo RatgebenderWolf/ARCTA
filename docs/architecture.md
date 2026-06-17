@@ -45,7 +45,12 @@ Audio (Datei) → Vorverarbeitung/VAD → STT (Whisper/OpenRouter) je Segment   
 
 **Performance:** STT läuft zuerst über alle Segmente, das LLM erst danach gebündelt
 pro Funkverkehr (1 Grenzprüfungs-Call + M Veredelungs-Calls statt früher N+M Calls;
-Ontologie je Verkehr statt je Segment).
+Ontologie je Verkehr statt je Segment). Zusätzlich nutzt `review_conversation()`
+**Prompt-Caching**: Der über alle Verkehre einer Session identische Prefix
+(System + Ontologie + User-Kontext) wird vom variablen Teil getrennt und online als
+eigener Content-Part mit `cache_control` an OpenRouter gesendet — die Anbieter cachen
+ihn (Anthropic/Gemini explizit, OpenAI/DeepSeek automatisch), wodurch die Folge-Calls
+günstiger und schneller werden.
 
 ## Externe Dienste
 | Modus | STT | LLM |

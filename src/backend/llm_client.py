@@ -220,16 +220,22 @@ def _retry_post(post_fn, label: str, max_retries: int = 3) -> str:
     raise RuntimeError(f"LLM failed after {max_retries} attempts")
 
 
-def _post_local(prompt: str, max_tokens: Optional[int] = None) -> str:
-    """Ollama-Pfad: native /api/generate, Payload mit format=json."""
+def _post_local(prompt: str, max_tokens: Optional[int] = None,
+                cache_prefix: Optional[str] = None) -> str:
+    """Ollama-Pfad: native /api/generate, Payload mit format=json.
+
+    ``cache_prefix`` (statischer Prompt-Anfang) wird hier nur vorangestellt — Ollama
+    nutzt den KV-Cache identischer Prefixe serverseitig automatisch.
+    """
     url = _get_llm_url()
     model = _get_llm_model()
     cfg = _get_llm_config()
     timeout = 300
 
+    full_prompt = f"{cache_prefix}\n\n{prompt}" if cache_prefix else prompt
     payload = {
         "model": model,
-        "prompt": prompt,
+        "prompt": full_prompt,
         "options": {
             "temperature": float(cfg.get("temperature", 0.0)),
             "num_predict": int(max_tokens or cfg.get("max_tokens", 1024)),
@@ -248,8 +254,15 @@ def _post_local(prompt: str, max_tokens: Optional[int] = None) -> str:
     return _retry_post(_do, "LLM (local)")
 
 
-def _post_openrouter(prompt: str, max_tokens: Optional[int] = None) -> str:
-    """OpenRouter-Pfad: OpenAI-kompatibles /chat/completions mit response_format json_object."""
+def _post_openrouter(prompt: str, max_tokens: Optional[int] = None,
+                     cache_prefix: Optional[str] = None) -> str:
+    """OpenRouter-Pfad: OpenAI-kompatibles /chat/completions mit response_format json_object.
+
+    Ist ``cache_prefix`` gesetzt, wird der statische Prompt-Anfang (System+Ontologie)
+    als eigener Content-Part mit ``cache_control`` markiert. Anbieter mit explizitem
+    Caching (Anthropic/Gemini) cachen diesen Prefix; Anbieter mit automatischem Caching
+    (OpenAI/DeepSeek) ignorieren das Feld und cachen den identischen Prefix ohnehin.
+    """
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
         raise RuntimeError(
@@ -268,9 +281,16 @@ def _post_openrouter(prompt: str, max_tokens: Optional[int] = None) -> str:
         "HTTP-Referer": "https://arcta.local",
         "X-Title": "ARCTA",
     }
+    if cache_prefix:
+        content: Any = [
+            {"type": "text", "text": cache_prefix, "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": prompt},
+        ]
+    else:
+        content = prompt
     payload = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": [{"role": "user", "content": content}],
         "temperature": float(cfg.get("temperature", 0.0)),
         "max_tokens": int(max_tokens or cfg.get("max_tokens", 1024)),
         "response_format": {"type": "json_object"},
@@ -289,7 +309,11 @@ def _post_openrouter(prompt: str, max_tokens: Optional[int] = None) -> str:
                 msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
                 logger.warning("LLM (online) provider error (HTTP 200 body): %s", str(err)[:500])
                 raise RuntimeError(f"LLM (online) Provider-Fehler: {msg}")
-            _record_cost((data.get("usage") or {}).get("cost"))
+            usage = data.get("usage") or {}
+            _record_cost(usage.get("cost"))
+            cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+            if cached:
+                logger.info("LLM (online) prompt cache hit: %s gecachte Tokens", cached)
             try:
                 return data["choices"][0]["message"]["content"] or ""
             except (KeyError, IndexError, TypeError):
@@ -306,11 +330,16 @@ def _post_openrouter(prompt: str, max_tokens: Optional[int] = None) -> str:
     return _retry_post(_do, "LLM (online)")
 
 
-def _http_post(prompt: str, max_tokens: Optional[int] = None) -> str:
-    """Versendet Prompt an konfigurierten LLM-Backend (local|online)."""
+def _http_post(prompt: str, max_tokens: Optional[int] = None,
+               cache_prefix: Optional[str] = None) -> str:
+    """Versendet Prompt an konfigurierten LLM-Backend (local|online).
+
+    ``cache_prefix`` ist der statische, über mehrere Calls identische Prompt-Anfang
+    (für Prompt-Caching); ``prompt`` der variable Rest.
+    """
     if _get_mode() == "online":
-        return _post_openrouter(prompt, max_tokens)
-    return _post_local(prompt, max_tokens)
+        return _post_openrouter(prompt, max_tokens, cache_prefix)
+    return _post_local(prompt, max_tokens, cache_prefix)
 
 
 def _validate_schema(data: dict) -> bool:
@@ -434,7 +463,11 @@ def correct_transmission(
 # Funkverkehr-Review (Gesamt-Feedback-Loop über ein abgeschlossenes Gespräch)
 # ---------------------------------------------------------------------------
 
-REVIEW_PROMPT_TEMPLATE = """\
+# Aufgeteilt in einen STATISCHEN Prefix (System+Ontologie+User-Kontext; über alle
+# Funkverkehre einer Session identisch -> Prompt-Caching) und einen VARIABLEN Teil
+# (Zeitbereich + konkreter Verkehr). Der Prefix muss am Anfang stehen und darf keine
+# pro-Call wechselnden Werte enthalten, sonst greift der Cache nicht.
+REVIEW_SYSTEM_PREFIX = """\
 SYSTEM:
 Du bist eine hochpräzise Analyse-Einheit für den österreichischen BOS-Sprechfunk (Feuerwehr, Rettung, Bundesheer). Dir liegt ein VOLLSTÄNDIGER, bereits abgeschlossener Funkverkehr (Gespräch) vor — alle Funksprüche in chronologischer Reihenfolge.
 
@@ -444,7 +477,7 @@ STRIKTE REGELN:
 1. KONSISTENZ: Vereinheitliche Rufzeichen, Sender/Empfänger und Schreibweisen über den gesamten Verkehr. Übertrage später eindeutig erkannte Namen rückwirkend auf frühere "UNBEKANNT"-Einträge — aber nur, wenn der Kontext es klar hergibt.
 2. KORREKTUR: Dialekt/akustische Fehler -> fehlerfreies Hochdeutsch in BOS-Funksyntax. clean_text OHNE Korrektur-Markierungen und ohne Wort-Dopplungen. Funkrufzeichen als gesprochenen Namen behalten (nicht durch Fahrzeugtyp ersetzen).
 3. SEGMENTIERUNG: Du DARFST Funksprüche teilen (wenn mehrere Sender/Durchsagen in einem Eintrag stecken) oder zusammenführen (wenn ein Funkspruch fälschlich getrennt wurde). Bewahre die chronologische Reihenfolge.
-4. ZEITSTEMPEL: Gib für jeden resultierenden Funkspruch start_time und end_time (Sekunden als float) an, innerhalb des Verkehrs-Zeitbereichs {range_start}–{range_end}. Beim Zusammenführen den Bereich umspannen, beim Teilen sinnvoll aufteilen.
+4. ZEITSTEMPEL: Gib für jeden resultierenden Funkspruch start_time und end_time (Sekunden als float) an, innerhalb des unten angegebenen VERKEHRS-ZEITBEREICHS. Beim Zusammenführen den Bereich umspannen, beim Teilen sinnvoll aufteilen.
 5. NICHTS ERFINDEN: Keine Inhalte, Namen oder Rufzeichen erfinden, die der Verkehr nicht hergibt.
 6. OUTPUT: Antworte AUSSCHLIESSLICH mit validem JSON dieser Form (keine Erklärungen, kein Markdown):
 {{"transmissions": [{{"clean_text": "...", "sender": "...", "receiver": "...", "message_type": "Meldung|Befehl|Frage|Antwort|Notruf|Durchsage|Funkspruch", "priority": "NORMAL|SEHR_DRINGEND|FLASH|MAYDAY", "keywords": ["..."], "start_time": 0.0, "end_time": 0.0}}]}}
@@ -453,7 +486,10 @@ ONTOLOGIE (YAML):
 {ontology_yaml}
 
 MANUELLER USER-KONTEXT:
-{user_context}
+{user_context}"""
+
+REVIEW_TASK_TEMPLATE = """\
+VERKEHRS-ZEITBEREICH: {range_start}–{range_end}
 
 FUNKVERKEHR (chronologisch):
 {conversation}"""
@@ -524,9 +560,12 @@ def review_conversation(transmissions: List[dict], user_context: str = "") -> di
     ends = [float((tx.get("timestamp_relative") or {}).get("end", 0.0)) for tx in content]
     time_range = (min(starts), max(ends))
 
-    prompt = REVIEW_PROMPT_TEMPLATE.format(
+    # Statischer Prefix (cachebar) + variabler Teil (Zeitbereich/Verkehr).
+    cache_prefix = REVIEW_SYSTEM_PREFIX.format(
         ontology_yaml=ontology_yaml,
         user_context=user_context or "Kein zusätzlicher Kontext.",
+    )
+    task = REVIEW_TASK_TEMPLATE.format(
         conversation=_render_conversation(content),
         range_start=time_range[0],
         range_end=time_range[1],
@@ -534,7 +573,8 @@ def review_conversation(transmissions: List[dict], user_context: str = "") -> di
 
     _reset_cost_state()
     try:
-        response_text = _http_post(prompt, max_tokens=_get_review_max_tokens())
+        response_text = _http_post(task, max_tokens=_get_review_max_tokens(),
+                                   cache_prefix=cache_prefix)
     except RuntimeError as e:
         logger.warning("Conversation review failed (HTTP): %s", e)
         return {"transmissions": None, "cost_usd": _review_cost(), "error": str(e)}

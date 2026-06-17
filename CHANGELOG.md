@@ -12,6 +12,8 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-06-17
+
 ### Hinzugefügt
 - `CHANGELOG.md` (diese Datei) als Release-Notes-Verlauf.
 - `APP_VERSION`-Konstante in `src/main.py`; die Sidebar-Anzeige liest die Version
@@ -23,6 +25,13 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   fällt nach einem Neustart auf `config.yaml`/`.env` zurück.
 - Modus-Overrides `STT_MODE` / `LLM_MODE` (Laufzeit/Sitzung) vor der Config in
   `stt_client._get_mode()` / `llm_client._get_mode()`.
+- **Prompt-Caching für die Funkverkehr-Veredelung:** Der statische Prompt-Anfang
+  (System + Ontologie + User-Kontext) wird in `review_conversation()` vom variablen
+  Teil (Zeitbereich + Verkehr) getrennt und als eigener Content-Part mit
+  `cache_control` an OpenRouter gesendet. Da dieser Prefix über alle Verkehre einer
+  Session identisch ist, cachen ihn die Anbieter (Anthropic/Gemini explizit,
+  OpenAI/DeepSeek automatisch) → günstigere und schnellere Folge-Calls. Cache-Treffer
+  werden geloggt; im lokalen Modus (Ollama) wird der Prefix nur vorangestellt.
 
 ### Geändert
 - Upload-Limit auf **1 GB** pro Datei angehoben (`--server.maxUploadSize 1024` in
@@ -71,6 +80,7 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Laufzeit-, Kosten- und Kontext-Metadaten.
 - Dokumentation: `README.md`, `docs/architecture.md`, `docs/requirements.md`.
 
-[Unreleased]: https://github.com/RatgebenderWolf/ARCTA/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/RatgebenderWolf/ARCTA/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/RatgebenderWolf/ARCTA/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/RatgebenderWolf/ARCTA/releases/tag/v0.2.0
 [0.1.0]: https://github.com/RatgebenderWolf/ARCTA/releases/tag/v0.1.0
