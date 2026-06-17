@@ -102,7 +102,7 @@ Manueller Start:
 
 ```bash
 source venv/bin/activate
-streamlit run src/main.py --server.port 8501
+streamlit run src/main.py --server.port 8501 --server.maxUploadSize 1024
 ```
 
 **CUDA-Torch für Silero-VAD** (einmalig, falls nicht vorhanden):

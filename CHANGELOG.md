@@ -24,6 +24,14 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - Modus-Overrides `STT_MODE` / `LLM_MODE` (Laufzeit/Sitzung) vor der Config in
   `stt_client._get_mode()` / `llm_client._get_mode()`.
 
+### Geändert
+- Upload-Limit auf **1 GB** pro Datei angehoben (`--server.maxUploadSize 1024` in
+  `run.sh` / `run.bat`; vorher Streamlit-Default 200 MB).
+- `session_timeout_seconds` von 45 s auf **10 s** gesenkt (feinere Funkverkehr-Trennung).
+- Squelch-Schwelle von `< 5` auf **`< 3`** Zeichen gesenkt, damit sehr kurze
+  Funksprüche wie „Ende" nicht mehr als Rauschen verworfen werden.
+- LLM `max_tokens` von 8192 auf **15000** erhöht (Ausgabe-Budget für lange Funkverkehre).
+
 ## [0.2.0] - 2026-06-17
 
 ### Geändert

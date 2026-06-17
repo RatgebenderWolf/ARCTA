@@ -18,4 +18,4 @@ if not exist "venv\.requirements_installed" (
 )
 
 echo >>> Starte ARCTA (Streamlit)...
-streamlit run src/main.py --server.port 8501 --server.headless true
+streamlit run src/main.py --server.port 8501 --server.headless true --server.maxUploadSize 1024

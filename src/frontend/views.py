@@ -247,7 +247,7 @@ def _process_uploaded_files():
                     "context_tags": [],
                 }
 
-                if len(raw_text.strip()) < 5:
+                if len(raw_text.strip()) < 3:
                     logger.info("Segment %s chunk %d: raw_text zu kurz (%d Zeichen), als Squelch markiert.",
                                 uploaded_file.name, j, len(raw_text.strip()))
                     status_box.write(

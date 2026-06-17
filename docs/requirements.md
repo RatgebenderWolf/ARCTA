@@ -183,7 +183,7 @@ Ein **Funkverkehr** beschreibt eine in sich geschlossene Konversation (z. B. ein
 * **Beginn:** Erster erkannter Funkspruch der Session oder nach einer expliziten `ENDE`-Meldung des vorherigen Funkverkehrs.
 * **Ende-Kriterien:**
 1. Das explizite Auftreten des Keywords `ENDE` im (rohen oder veredelten) Text.
-2. Ein konfigurierbarer Timeout (Parameter `system.session_timeout_seconds` in `config.yaml`, Default: `45.0 Sekunden`) ohne jegliche relevante Sprachaktivität.
+2. Ein konfigurierbarer Timeout (Parameter `system.session_timeout_seconds` in `config.yaml`, Default: `10.0 Sekunden`) ohne jegliche relevante Sprachaktivität.
 3. Die explizite semantische Klassifizierung des LLMs, dass ein Thema formal abgeschlossen wurde.
 
 ### 7.1 Heuristische Vorgruppierung (`backend/conversation.py`)
@@ -358,7 +358,7 @@ phonetic_alphabet: { A: "Anton", B: "Berta", ... }   # österr. Buchstabiertabel
 system:
   device: "cuda"
   log_level: "INFO"
-  session_timeout_seconds: 45.0
+  session_timeout_seconds: 10.0
 
 stt_service:
   mode: "local"                              # "local" | "online"
