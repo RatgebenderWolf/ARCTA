@@ -180,10 +180,31 @@ Der LLM-Prompt erzeugt `clean_text`/`refined_text` ohne Korrektur-Markierungen; 
 
 - Commit nach jedem Feature-Teilabschnitt, nachdem die zugehörigen `pytest`-Tests `PASSED` sind
 - Bei Testfehler: max. 2 Korrekturversuche → danach `git checkout -- .` und alternativen Ansatz wählen
-- **Vor jedem `git push` mit einer Änderung:** Eintrag in `CHANGELOG.md` ergänzen
-  (unter `[Unreleased]`, kategorisiert in Hinzugefügt/Geändert/Behoben) — nicht nur
-  in der Commit-Message. Bei einem Versions-Bump `[Unreleased]` zu einer datierten
-  Version machen und `APP_VERSION` in `src/main.py` synchron ziehen.
+- **Doku-Pflicht vor jedem `git push` mit einer Änderung:** alle Doku-Dateien prüfen
+  und aktualisieren, wo nötig:
+  - `CHANGELOG.md` — Eintrag unter `[Unreleased]`, kategorisiert in
+    Hinzugefügt/Geändert/Behoben — nicht nur in der Commit-Message. Bei einem
+    Versions-Bump `[Unreleased]` zu einer datierten Version machen und `APP_VERSION`
+    in `src/main.py` synchron ziehen.
+  - `README.md` — Features, Nutzung, Konfiguration, Projektstruktur
+  - `docs/requirements.md` — Spezifikation, wenn sich Verhalten/Anforderungen ändern
+  - `docs/architecture.md` — Module, Datenfluss, Schnittstellen
+  - `CLAUDE.md` selbst — Module, State-Keys, Config, Schemas
+  - `.env.example` und Kommentare in `config/config.yaml` bei neuen Optionen
+
+  | Art der Änderung | Betroffene Doku |
+  |---|---|
+  | Neues Feature | README, CHANGELOG, architecture, ggf. requirements |
+  | Verhaltensänderung / Bugfix | CHANGELOG, ggf. requirements, README |
+  | Neue Config-Option | `config.yaml`-Kommentar, `.env.example`, CLAUDE.md, README, CHANGELOG |
+  | Neuer State-Key | CLAUDE.md |
+  | Schema-Änderung | CLAUDE.md, requirements, architecture, CHANGELOG |
+  | Neues/umbenanntes Modul | architecture, CLAUDE.md, README (Projektstruktur) |
+
+  - Doku-Updates gehören in denselben Commit wie die Code-Änderung oder direkt davor.
+  - Reine Doku-Commits brauchen keinen eigenen CHANGELOG-Eintrag.
+  - Widerspricht eine Doku-Datei der Code-Realität, gewinnt der Code: Doku anpassen
+    und die Abweichung in der Commit-Message erwähnen.
 
 ## Bereinigung & Logging
 
