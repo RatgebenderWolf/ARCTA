@@ -179,6 +179,7 @@ Der LLM-Prompt erzeugt `clean_text`/`refined_text` ohne Korrektur-Markierungen; 
 ## Git-Workflow
 
 - Commit nach jedem Feature-Teilabschnitt, nachdem die zugehörigen `pytest`-Tests `PASSED` sind
+- `git push` nur auf ausdrückliche Anweisung des Nutzers — committen ja, pushen nicht automatisch
 - Bei Testfehler: max. 2 Korrekturversuche → danach `git checkout -- .` und alternativen Ansatz wählen
 - **Doku-Pflicht vor jedem `git push` mit einer Änderung:** alle Doku-Dateien prüfen
   und aktualisieren, wo nötig:
