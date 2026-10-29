@@ -161,11 +161,14 @@ def _process_uploaded_files():
     from backend.audio_file import preprocess_audio, segment_audio
     from backend.stt_client import transcribe_segment, get_effective_model_name as _stt_model_name
     from backend.llm_client import get_effective_model_name as _llm_model_name
+    from backend.llm_client import reset_llm_trace
 
     uploaded = st.session_state.get("uploaded_files", [])
     if not uploaded:
         st.warning("Keine Dateien zum Verarbeiten.")
         return
+
+    reset_llm_trace()
 
     st.session_state.processing = True
     total_files = len(uploaded)
@@ -681,7 +684,10 @@ def _cleanup_temp_audio():
 
 
 def _reset_session():
+    from backend.llm_client import reset_llm_trace
+
     _cleanup_temp_audio()
+    reset_llm_trace()
     for key in list(st.session_state.keys()):
         del st.session_state[key]
     st.session_state.pipeline_step = "UPLOAD"

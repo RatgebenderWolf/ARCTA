@@ -44,6 +44,8 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
   laufende Sitzung, wird nicht gespeichert
 - 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing
 - 📄 **Export:** strukturiertes `output.json` + druckfähiges PDF-Protokoll (ReportLab)
+- 🔍 **LLM-Protokoll:** temporäres `work/llm_trace.log` mit allen an das LLM gesendeten
+  Prompts und den vollständigen Antworten (zur Nachvollziehbarkeit der Pipeline)
 - 📊 **Evaluierungs-Export:** pro Audiodatei ein JSON mit rohem STT-Text (`text_raw`)
   und LLM-korrigiertem Text (`text`) für den Qualitätsvergleich gegen Ground-Truth
 
@@ -153,6 +155,10 @@ Sidebar-Auswahl → `.env` → `config.yaml`.
    ein Evaluierungs-JSON. Nach erfolgreichem Export werden temporäre `work/`-Dateien
    automatisch und unwiderruflich gelöscht.
 
+Was genau an das LLM gesendet wurde und was zurückkam, steht in `work/llm_trace.log`
+(ein Block pro Request). Die Datei wird beim Start der nächsten Verarbeitung bzw. beim
+Session-Reset gelöscht und enthält dieselben sensiblen Inhalte wie die Transkripte.
+
 ---
 
 ## Tests
@@ -181,7 +187,7 @@ ARCTA/
 │   └── backend/             # audio_file, stt_client, llm_client, exporter
 ├── tests/                   # pytest-Suite (Audio, Pipeline, Exporter)
 ├── docs/                    # architecture.md, requirements.md
-├── work/                    # flüchtiges Arbeitsverzeichnis (Audio, Logs, Exporte)
+├── work/                    # flüchtiges Arbeitsverzeichnis (Audio, Logs, LLM-Protokoll, Exporte)
 ├── requirements.txt
 ├── run.sh / run.bat
 └── .env.example

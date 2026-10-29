@@ -12,6 +12,16 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-10-29
+
+### Hinzugefügt
+- **LLM-Protokoll `work/llm_trace.log`:** Jeder LLM-Request wird mit vollständigem
+  Prompt, Request-Parametern, LLM-Output und komplettem Response-Body lesbar
+  protokolliert — inkl. Pipeline-Schritt (Grenzprüfung, Funkverkehr-Review,
+  Einzel-Veredelung, JSON-Korrektur), Dauer und fehlgeschlagener Versuche
+  (Timeout, HTTP-Fehler). Die Datei ist temporär: Sie wird beim Start jeder neuen
+  Verarbeitung und beim Session-Reset gelöscht; der API-Key wird nicht protokolliert.
+
 ## [0.2.1] - 2026-06-17
 
 ### Hinzugefügt

@@ -65,6 +65,7 @@ ARCTA/
 │   └── architecture.md      # Technische Dokumentation der Softwarekomponenten
 ├── work/                    # Lokales Arbeitsverzeichnis (Temporäres Audio, Logs, Exporte)
 │   ├── errors.log           # Zentrales Fehler-Logfile
+│   ├── llm_trace.log        # Temporäres Protokoll aller LLM-Requests/-Responses
 │   └── .gitkeep             # Verzeichnisplatzhalter für Git
 ├── .env.example             # Vorlage für Umgebungsvariablen (API-Pfade, Ports, Pfade)
 ├── .gitignore               # Ignoriert .venv/, work/* (außer .gitkeep), und sensitive Daten
@@ -529,6 +530,7 @@ Zusätzlich zum Protokoll erzeugt das System in Phase 3 **pro Audiodatei** ein s
 Das System muss defensiv programmiert werden und darf bei Fehlern in Subsystemen niemals unkontrolliert abstürzen.
 
 * **Zentrales Logging:** Alle Log-Ausgaben (Sicherheitsstufen INFO, WARNING, ERROR) müssen zeitgleich in die Standardausgabe (`stdout`) und in die Datei `work/errors.log` geschrieben werden. Jeder Eintrag benötigt einen ISO-8601-Zeitstempel.
+* **LLM-Protokoll:** Jeder LLM-Request (alle Pipeline-Schritte und Versuche, auch fehlgeschlagene) wird mit vollständigem Prompt, Request-Parametern (ohne API-Key), LLM-Output und komplettem Response-Body in `work/llm_trace.log` geschrieben. Die Datei ist temporär: Sie wird beim Start jeder neuen Verarbeitung und beim Session-Reset gelöscht.
 * **STT-Ausfallsicherheit:** Schlägt der Aufruf des Whisper-REST-Endpoints fehl (z. B. Verbindungsabbruch oder temporäre Überlastung der GPU), muss der `stt_client.py` einen exponentiellen Backoff-Retry-Mechanismus ausführen (3 Versuche, Startverzögerung 2 Sekunden). Ist der Dienst dauerhaft offline, bricht die Pipeline ab und meldet dem Benutzer über ein Streamlit-Error-Widget das Infrastrukturproblem.
 * **LLM-Ausfallsicherheit:** Bei Fehlern des Ollama-Dienstes greift das in Sektion 8 definierte Fallback-Verfahren (Rückfall auf Rohtext, Kennzeichnung als `"UNBEKANNT"`, Protokollierung im Logfile). Die UI muss den Benutzer mittels eines Warning-Banners darüber informieren, dass Segmente ohne semantische Veredelung dargestellt werden.
 * **Dateivalidierung:** Ungültige, beschädigte oder nicht unterstützte Audiodateien müssen beim Upload abgefangen werden. Das System verweigert die Verarbeitung der fehlerhaften Datei, isoliert diese und zeigt eine verständliche Fehlermeldung an, führt die restlichen Dateien des Batches jedoch fort.
@@ -545,7 +547,7 @@ Da BOS-Sprechfunk hochsensible Daten enthält, gelten kompromisslose Zero-Knowle
   - **LLM online:** Roh-Transkripte + Ontologie + User-Kontext + Verlaufsfenster → `openrouter.ai/api/v1/chat/completions`.
   - Vor Aktivierung ist die Vereinbarkeit mit dem Schutzbedarf der jeweiligen BOS-Daten zu prüfen. **Empfehlung:** Für sensitive Echtdaten ausschließlich lokalen Modus verwenden; Online-Modus nur für Übungs-, Test- oder synthetische Daten.
 * **Strikte Datenbereinigung:** Sobald der Benutzer in Phase 3 die Option **"Protokoll abschließen & Exportieren"** wählt und der Schreibvorgang von `output.json` und `protokoll.pdf` erfolgreich abgeschlossen wurde, muss das Backend eine automatische Bereinigungsroutine ausführen.
-* **Aktion:** Alle temporär erzeugten Audio-Fragmente, Zwischenstufen der Konvertierung sowie VAD-Schnitte im Ordner `work/` müssen mittels sicherer OS-Befehle physisch und unwiderruflich vom Speichermedium gelöscht werden. Lediglich das finale JSON, das PDF und das `errors.log` verbleiben im Dateisystem.
+* **Aktion:** Alle temporär erzeugten Audio-Fragmente, Zwischenstufen der Konvertierung sowie VAD-Schnitte im Ordner `work/` müssen mittels sicherer OS-Befehle physisch und unwiderruflich vom Speichermedium gelöscht werden. Lediglich das finale JSON, das PDF, das `errors.log` und das `llm_trace.log` verbleiben im Dateisystem; letzteres wird bei der nächsten Verarbeitung bzw. beim Session-Reset gelöscht.
 
 ---
 

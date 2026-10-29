@@ -203,6 +203,32 @@ class TestLlmClient:
             with pytest.raises(RuntimeError, match="LLM failed after"):
                 refine_transcription("test")
 
+    def test_llm_trace_records_prompt_and_response(self, llm_trace_path):
+        mock_response = {"response": json.dumps(_VALID_LLM_RESPONSE)}
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, json=mock_response, status_code=200)
+            refine_transcription("florian amstetten von tank leiben kommen")
+        trace = llm_trace_path.read_text(encoding="utf-8")
+        assert "Einzel-Veredelung (local)" in trace
+        assert "AKTUELLER ROHTEXT ZUR VERARBEITUNG:\nflorian amstetten von tank leiben kommen" in trace
+        assert "RESPONSE: Status 200" in trace
+        assert _VALID_LLM_RESPONSE["clean_text"] in trace
+
+    def test_llm_trace_records_failed_attempts(self, llm_trace_path):
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, exc=requests.exceptions.Timeout)
+            with pytest.raises(RuntimeError):
+                refine_transcription("test")
+        trace = llm_trace_path.read_text(encoding="utf-8")
+        assert trace.count("kein HTTP-Response — Timeout") == 3
+
+    def test_reset_llm_trace_removes_file(self, llm_trace_path):
+        from backend.llm_client import reset_llm_trace
+        llm_trace_path.write_text("alt", encoding="utf-8")
+        reset_llm_trace()
+        assert not llm_trace_path.exists()
+        reset_llm_trace()  # fehlende Datei ist kein Fehler
+
     def test_split_by_keywords_on_kommen(self):
         text = "Florian Amstetten von Tank Leiben kommen Tank Leiben von Einsatzleitung"
         parts = split_by_keywords(text)

@@ -25,6 +25,9 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "config
 # Fallback auf die alte Einzeldatei, falls das Verzeichnis fehlt.
 ONTOLOGY_DIR = Path(__file__).resolve().parent.parent.parent / "config" / "ontology"
 LEGACY_ONTOLOGY_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "ontology.yaml"
+# Temporäres Protokoll aller LLM-Requests/-Responses (wird bei jeder neuen
+# Verarbeitung und beim Session-Reset gelöscht).
+LLM_TRACE_PATH = Path(__file__).resolve().parent.parent.parent / "work" / "llm_trace.log"
 
 # Akkumulator für die Kosten eines einzelnen refine_transcription()-Aufrufs.
 # Wird pro Aufruf zurückgesetzt; sammelt die Kosten über Initial- und
@@ -203,6 +206,74 @@ def _build_prompt(
     )
 
 
+def reset_llm_trace() -> None:
+    """Löscht das LLM-Protokoll (Start einer neuen Verarbeitung / Session-Reset)."""
+    try:
+        LLM_TRACE_PATH.unlink(missing_ok=True)
+    except OSError as e:
+        logger.warning("LLM trace reset failed: %s", e)
+
+
+def _write_trace(label: str, url: str, prompt_parts: List[str], params: dict,
+                 status: Any, body: Any, content: Optional[str], duration: float) -> None:
+    """Hängt einen LLM-Call (gesendeter Prompt + Antwort) lesbar an work/llm_trace.log an."""
+    sep = "=" * 100
+    lines = [
+        sep,
+        f"{time.strftime('%Y-%m-%d %H:%M:%S')} | {label} | {url} | {duration:.2f}s",
+        sep,
+        "----- REQUEST: Parameter -----",
+        json.dumps(params, ensure_ascii=False, indent=2),
+    ]
+    for i, part in enumerate(prompt_parts, 1):
+        suffix = f" (Teil {i}/{len(prompt_parts)})" if len(prompt_parts) > 1 else ""
+        lines += [f"----- REQUEST: Prompt{suffix} -----", part]
+    lines.append(f"----- RESPONSE: Status {status} -----")
+    if content is not None:
+        lines += ["----- RESPONSE: LLM-Output -----", content]
+    if body is not None:
+        body_text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, indent=2)
+        lines += ["----- RESPONSE: Vollständiger Body -----", body_text]
+    try:
+        LLM_TRACE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with open(LLM_TRACE_PATH, "a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n\n")
+    except OSError as e:
+        logger.warning("LLM trace write failed: %s", e)
+
+
+def _traced_post(label: str, url: str, prompt_parts: List[str], params: dict,
+                 extract, **post_kwargs) -> Optional[str]:
+    """Führt einen POST aus und protokolliert Request und Response (auch Fehler).
+
+    ``extract(resp)`` liefert den LLM-Output-Text oder None (→ Retry) bzw. wirft.
+    """
+    t0 = time.time()
+    resp = None
+    content: Optional[str] = None
+    error: Optional[str] = None
+    try:
+        resp = requests.post(url, **post_kwargs)
+        content = extract(resp)
+        return content
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"
+        raise
+    finally:
+        if resp is not None:
+            try:
+                body: Any = resp.json()
+            except ValueError:
+                body = resp.text
+            status: Any = resp.status_code
+        else:
+            body, status = None, "kein HTTP-Response"
+        if error:
+            status = f"{status} — {error}"
+        _write_trace(label, url, prompt_parts, params, status, body, content,
+                     time.time() - t0)
+
+
 def _retry_post(post_fn, label: str, max_retries: int = 3) -> str:
     """Generischer Retry-Loop fuer LLM-Calls (exponentieller Backoff)."""
     for attempt in range(1, max_retries + 1):
@@ -221,7 +292,7 @@ def _retry_post(post_fn, label: str, max_retries: int = 3) -> str:
 
 
 def _post_local(prompt: str, max_tokens: Optional[int] = None,
-                cache_prefix: Optional[str] = None) -> str:
+                cache_prefix: Optional[str] = None, label: str = "LLM") -> str:
     """Ollama-Pfad: native /api/generate, Payload mit format=json.
 
     ``cache_prefix`` (statischer Prompt-Anfang) wird hier nur vorangestellt — Ollama
@@ -244,18 +315,23 @@ def _post_local(prompt: str, max_tokens: Optional[int] = None,
         "format": "json",
     }
 
-    def _do() -> Optional[str]:
-        resp = requests.post(url, json=payload, timeout=timeout)
+    def _extract(resp) -> Optional[str]:
         if resp.status_code == 200:
             return resp.json().get("response", "")
         logger.warning("LLM (local) status %d: %s", resp.status_code, resp.text[:200])
         return None
 
+    params = {k: v for k, v in payload.items() if k != "prompt"}
+
+    def _do() -> Optional[str]:
+        return _traced_post(f"{label} (local)", url, [full_prompt], params, _extract,
+                            json=payload, timeout=timeout)
+
     return _retry_post(_do, "LLM (local)")
 
 
 def _post_openrouter(prompt: str, max_tokens: Optional[int] = None,
-                     cache_prefix: Optional[str] = None) -> str:
+                     cache_prefix: Optional[str] = None, label: str = "LLM") -> str:
     """OpenRouter-Pfad: OpenAI-kompatibles /chat/completions mit response_format json_object.
 
     Ist ``cache_prefix`` gesetzt, wird der statische Prompt-Anfang (System+Ontologie)
@@ -298,8 +374,7 @@ def _post_openrouter(prompt: str, max_tokens: Optional[int] = None,
         "usage": {"include": True},
     }
 
-    def _do() -> Optional[str]:
-        resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
+    def _extract(resp) -> Optional[str]:
         if resp.status_code == 200:
             data = resp.json()
             # OpenRouter liefert Provider-Fehler teils mit HTTP 200 im Body. Das ist
@@ -327,19 +402,27 @@ def _post_openrouter(prompt: str, max_tokens: Optional[int] = None,
             )
         return None
 
+    params = {k: v for k, v in payload.items() if k != "messages"}
+    prompt_parts = [cache_prefix, prompt] if cache_prefix else [prompt]
+
+    def _do() -> Optional[str]:
+        return _traced_post(f"{label} (online)", url, prompt_parts, params, _extract,
+                            json=payload, headers=headers, timeout=timeout)
+
     return _retry_post(_do, "LLM (online)")
 
 
 def _http_post(prompt: str, max_tokens: Optional[int] = None,
-               cache_prefix: Optional[str] = None) -> str:
+               cache_prefix: Optional[str] = None, label: str = "LLM") -> str:
     """Versendet Prompt an konfigurierten LLM-Backend (local|online).
 
     ``cache_prefix`` ist der statische, über mehrere Calls identische Prompt-Anfang
-    (für Prompt-Caching); ``prompt`` der variable Rest.
+    (für Prompt-Caching); ``prompt`` der variable Rest. ``label`` benennt den
+    Pipeline-Schritt im LLM-Protokoll (work/llm_trace.log).
     """
     if _get_mode() == "online":
-        return _post_openrouter(prompt, max_tokens, cache_prefix)
-    return _post_local(prompt, max_tokens, cache_prefix)
+        return _post_openrouter(prompt, max_tokens, cache_prefix, label)
+    return _post_local(prompt, max_tokens, cache_prefix, label)
 
 
 def _validate_schema(data: dict) -> bool:
@@ -381,7 +464,7 @@ def _fallback_result(raw_text: str) -> dict:
 
 
 def _call_llm_with_validation(prompt: str, raw_text: str) -> dict:
-    response_text = _http_post(prompt)
+    response_text = _http_post(prompt, label="Einzel-Veredelung")
     parsed = _parse_llm_json(response_text)
 
     if parsed and _validate_schema(parsed):
@@ -392,7 +475,8 @@ def _call_llm_with_validation(prompt: str, raw_text: str) -> dict:
         logger.warning("LLM JSON invalid (attempt %d), sending correction prompt.", attempt)
         correction_prompt = JSON_CORRECTION_PROMPT.format(previous_output=response_text[:500])
         try:
-            response_text = _http_post(correction_prompt)
+            response_text = _http_post(correction_prompt,
+                                       label=f"JSON-Korrektur {attempt}/2")
         except RuntimeError:
             break
         parsed = _parse_llm_json(response_text)
@@ -574,7 +658,7 @@ def review_conversation(transmissions: List[dict], user_context: str = "") -> di
     _reset_cost_state()
     try:
         response_text = _http_post(task, max_tokens=_get_review_max_tokens(),
-                                   cache_prefix=cache_prefix)
+                                   cache_prefix=cache_prefix, label="Funkverkehr-Review")
     except RuntimeError as e:
         logger.warning("Conversation review failed (HTTP): %s", e)
         return {"transmissions": None, "cost_usd": _review_cost(), "error": str(e)}
@@ -668,7 +752,8 @@ def segment_conversations(transmissions: List[dict], user_context: str = "") -> 
 
     _reset_cost_state()
     try:
-        response_text = _http_post(prompt, max_tokens=_get_review_max_tokens())
+        response_text = _http_post(prompt, max_tokens=_get_review_max_tokens(),
+                                   label="Grenzprüfung")
     except RuntimeError as e:
         logger.warning("Conversation split failed (HTTP): %s", e)
         return {"groups": None, "cost_usd": _review_cost()}

@@ -30,6 +30,15 @@ def use_test_config(monkeypatch):
     monkeypatch.setattr(backend.audio_file, "CONFIG_PATH", TEST_CONFIG)
 
 
+@pytest.fixture(autouse=True)
+def llm_trace_path(monkeypatch, tmp_path):
+    """Leitet das LLM-Protokoll in ein Temp-Verzeichnis um (nicht work/)."""
+    import backend.llm_client
+    path = tmp_path / "llm_trace.log"
+    monkeypatch.setattr(backend.llm_client, "LLM_TRACE_PATH", path)
+    return path
+
+
 @pytest.fixture
 def sample_rate_16k():
     return 16000

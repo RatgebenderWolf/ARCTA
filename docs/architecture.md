@@ -19,7 +19,11 @@ Online-Modus über OpenRouter aktiviert werden.
   `UNBEKANNT`-Fallback, Regex-Segmentierung (`split_by_keywords()`),
   LLM-Grenzprüfung der Funkverkehre (`segment_conversations()`) und gesamthafte
   Veredelung je Verkehr (`review_conversation()`); `refine_transcription()` (per-Segment)
-  bleibt für Unit-Tests/Self-Healing erhalten, ist aber nicht mehr im Haupt-Pfad
+  bleibt für Unit-Tests/Self-Healing erhalten, ist aber nicht mehr im Haupt-Pfad.
+  Jeder HTTP-Call läuft über `_traced_post()` und wird mit Prompt, Parametern und
+  Antwort in `work/llm_trace.log` (`LLM_TRACE_PATH`) protokolliert; `_http_post(label=…)`
+  benennt den Pipeline-Schritt. `reset_llm_trace()` löscht die Datei (aufgerufen von
+  `views._process_uploaded_files()` und `views._reset_session()`)
 - **conversation.py:** heuristische Vorgruppierung der Funksprüche in Funkverkehre
   (`group_into_conversations()` per ENDE-Keyword / Zeit-Timeout; dient als Fallback der
   LLM-Grenzprüfung). `ends_conversation()` prüft auch den Rohtext, da die Gruppierung

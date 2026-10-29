@@ -14,7 +14,7 @@ SRC_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SRC_DIR))
 
 # Anwendungsversion — bei jeder Änderung mit CHANGELOG.md synchron halten.
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.3.0"
 
 WORK_DIR = SRC_DIR.parent / "work"
 os.makedirs(str(WORK_DIR), exist_ok=True)

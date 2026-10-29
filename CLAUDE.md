@@ -211,4 +211,5 @@ Der LLM-Prompt erzeugt `clean_text`/`refined_text` ohne Korrektur-Markierungen; 
 
 - Runtime-Fehler → `work/errors.log` (letzte 20 Zeilen in der Sidebar sichtbar)
 - Exports → `work/output.json`, `work/protokoll.pdf`
+- LLM-Protokoll → `work/llm_trace.log` (jeder Request: Prompt, Parameter, Antwort; `llm_client._traced_post()`); gelöscht via `reset_llm_trace()` bei Verarbeitungsstart und Session-Reset, nicht beim Export. Tests leiten `LLM_TRACE_PATH` per Fixture in `tmp_path` um
 - Alle temporären Audio-Dateien in `work/` werden nach erfolgreichem Export automatisch gelöscht
