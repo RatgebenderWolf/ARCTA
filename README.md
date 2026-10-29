@@ -42,7 +42,8 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
 - ⚙️ **Sitzungs-Einstellungen:** Sidebar-Panel zum Umschalten von Modus (local/online)
   und Online-Modell je Service (STT/LLM) aus fixer Auswahlliste — gilt nur für die
   laufende Sitzung, wird nicht gespeichert
-- 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing
+- 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing;
+  Einsatzbezeichnung mit KI-Vorschlag vorbelegt, beteiligte Parteien als Liste (➕/➖)
 - 📄 **Export:** strukturiertes `output.json` + druckfähiges PDF-Protokoll (ReportLab)
 - 🔍 **LLM-Protokoll:** temporäres `work/llm_trace.log` mit allen an das LLM gesendeten
   Prompts und den vollständigen Antworten (zur Nachvollziehbarkeit der Pipeline)
@@ -150,7 +151,9 @@ Sidebar-Auswahl → `.env` → `config.yaml`.
 1. **Upload:** Audiodateien hochladen und optionalen Einsatzkontext eingeben.
 2. **Verarbeitung:** Pipeline starten (Konvertierung → STT → Segmentierung → LLM).
 3. **Validierung:** Timeline prüfen, `refined_text`/Sender/Empfänger korrigieren;
-   bei kritischen Änderungen „Protokoll neu synchronisieren" (Self-Healing-Loop).
+   in „Metadaten bearbeiten“ den KI-Vorschlag der Einsatzbezeichnung prüfen und die
+   beteiligten Parteien per ➖ entfernen bzw. per ➕ ergänzen; bei kritischen
+   Änderungen „Protokoll neu synchronisieren" (Self-Healing-Loop).
 4. **Export:** `output.json` und `protokoll.pdf` herunterladen; optional pro Audiodatei
    ein Evaluierungs-JSON. Nach erfolgreichem Export werden temporäre `work/`-Dateien
    automatisch und unwiderruflich gelöscht.

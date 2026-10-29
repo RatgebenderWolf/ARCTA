@@ -23,7 +23,9 @@ Online-Modus über OpenRouter aktiviert werden.
   Jeder HTTP-Call läuft über `_traced_post()` und wird mit Prompt, Parametern und
   Antwort in `work/llm_trace.log` (`LLM_TRACE_PATH`) protokolliert; `_http_post(label=…)`
   benennt den Pipeline-Schritt. `reset_llm_trace()` löscht die Datei (aufgerufen von
-  `views._process_uploaded_files()` und `views._reset_session()`)
+  `views._process_uploaded_files()` und `views._reset_session()`).
+  `suggest_operation_name()` schlägt aus dem veredelten Protokoll die
+  Einsatzbezeichnung vor (`{"operation_name": "..."}`, leer bei Fehler)
 - **conversation.py:** heuristische Vorgruppierung der Funksprüche in Funkverkehre
   (`group_into_conversations()` per ENDE-Keyword / Zeit-Timeout; dient als Fallback der
   LLM-Grenzprüfung). `ends_conversation()` prüft auch den Rohtext, da die Gruppierung
@@ -34,7 +36,8 @@ Online-Modus über OpenRouter aktiviert werden.
 ### Frontend (Streamlit, `src/frontend/`)
 - **main.py:** Zentrale Orchestrierung und State-Management (`st.session_state`)
 - **views.py:** UI-Phasen (Ingestion, Validation inkl. Self-Healing, Export)
-- **components.py:** Wiederverwendbare UI-Widgets (Transmission-Tabelle, Metadaten-Form)
+- **components.py:** Wiederverwendbare UI-Widgets (Transmission-Tabelle, Metadaten-Form
+  mit Parteien-Liste `render_parties_editor()`: ➖ entfernen / ➕ hinzufügen)
 
 ## Datenfluss
 ```
@@ -44,6 +47,7 @@ Audio (Datei) → Vorverarbeitung/VAD → STT (Whisper/OpenRouter) je Segment   
   → LLM-Grenzprüfung der Funkverkehre (segment_conversations)
   → LLM-Veredelung je Verkehr (review_conversation: Korrektur, Entitäten,
     Klassifikation, Splitting/Merging, rückwirkende Konsistenz)
+  → KI-Vorschlag Einsatzbezeichnung (suggest_operation_name, 1 Call je Session)
   → Human-in-the-Loop (Streamlit) → Export (JSON/PDF + Evaluierungs-JSON)
 ```
 

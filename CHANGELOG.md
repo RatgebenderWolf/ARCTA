@@ -21,6 +21,15 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Einzel-Veredelung, JSON-Korrektur), Dauer und fehlgeschlagener Versuche
   (Timeout, HTTP-Fehler). Die Datei ist temporär: Sie wird beim Start jeder neuen
   Verarbeitung und beim Session-Reset gelöscht; der API-Key wird nicht protokolliert.
+- **KI-Vorschlag für die Einsatzbezeichnung:** Nach der Funkverkehr-Veredelung schlägt
+  das LLM (`llm_client.suggest_operation_name()`) aus dem veredelten Protokoll und dem
+  User-Kontext eine Einsatzbezeichnung vor; sie ist in „Metadaten bearbeiten“
+  vorbelegt und bleibt editierbar. Ohne erkennbare Einsatzart bleibt das Feld leer.
+
+### Geändert
+- **Beteiligte Parteien als bearbeitbare Liste:** Das Textfeld „Beteiligte Parteien
+  (kommagetrennt)“ wurde durch eine Liste ersetzt — ➖ entfernt eine Partei, ➕ (oder
+  Enter) fügt eine neue hinzu; Duplikate (ohne Groß-/Kleinschreibung) werden ignoriert.
 
 ## [0.2.1] - 2026-06-17
 

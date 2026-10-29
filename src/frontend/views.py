@@ -301,9 +301,11 @@ def _process_uploaded_files():
 
     # STT-Phase abgeschlossen — jetzt Funkverkehre abgrenzen (LLM-Grenzprüfung)
     # und jeden Verkehr gesamthaft in EINEM LLM-Call veredeln.
+    operation_name = ""
     if transmissions:
         status_box.update(label="Funkverkehr-Veredelung…")
         transmissions = _refine_conversations(transmissions, user_context, file_stats, status_box)
+        operation_name = _suggest_operation_name(transmissions, user_context, file_stats, status_box)
 
     parties = sorted({
         p
@@ -315,7 +317,7 @@ def _process_uploaded_files():
     st.session_state.transmissions_data = transmissions
     st.session_state.session_metadata = {
         "date": datetime.now().strftime("%Y-%m-%d"),
-        "operation_name": "",
+        "operation_name": operation_name,
         "parties": parties,
         "user_context": user_context,
         "used_models": {
@@ -325,6 +327,9 @@ def _process_uploaded_files():
         "total_transmissions": len(transmissions),
         "file_stats": file_stats,
     }
+    # Formular-State der Validierung verwerfen, damit die neuen Metadaten vorbelegt werden.
+    for key in ("field_date", "field_operation_name", "field_parties_list"):
+        st.session_state.pop(key, None)
     st.session_state.processing = False
     st.session_state.pipeline_step = "VALIDATION"
 
@@ -465,6 +470,22 @@ def _refine_conversations(transmissions: list, user_context: str,
     return sorted(result + squelch, key=lambda t: t["timestamp_relative"]["start"])
 
 
+def _suggest_operation_name(transmissions: list, user_context: str,
+                            file_stats: dict, status_box) -> str:
+    """KI-Vorschlag für die Einsatzbezeichnung (Vorbelegung im Metadaten-Formular)."""
+    from backend.llm_client import suggest_operation_name
+
+    status_box.write("🏷️ LLM schlägt eine Einsatzbezeichnung vor…")
+    t0 = time.perf_counter()
+    res = suggest_operation_name(transmissions, user_context)
+    _attribute_llm_cost(file_stats, _dominant_source(transmissions),
+                        time.perf_counter() - t0, res.get("cost_usd"))
+    name = res.get("operation_name") or ""
+    status_box.write(f"✅ Einsatzbezeichnung: {name}" if name
+                     else "⚠️ Kein Vorschlag für die Einsatzbezeichnung.")
+    return name
+
+
 # ---------------------------------------------------------------------------
 # Phase 2: VALIDATION
 # ---------------------------------------------------------------------------
@@ -492,7 +513,7 @@ def _render_validation():
     meta_changed = (
         date_val != meta.get("date", "")
         or op_val != meta.get("operation_name", "")
-        or parties_val != ", ".join(meta.get("parties", []))
+        or parties_val != meta.get("parties", [])
     )
 
     col1, col2 = st.columns(2)
@@ -502,29 +523,25 @@ def _render_validation():
             # Update metadata first
             st.session_state.session_metadata["date"] = date_val
             st.session_state.session_metadata["operation_name"] = op_val
-            st.session_state.session_metadata["parties"] = [
-                p.strip() for p in parties_val.split(",") if p.strip()
-            ]
+            st.session_state.session_metadata["parties"] = list(parties_val)
             _perform_self_healing(op_val, parties_val, date_val)
 
     with col2:
         if st.button("Protokoll validieren & abschließen", type="primary"):
             st.session_state.session_metadata["date"] = date_val
             st.session_state.session_metadata["operation_name"] = op_val
-            st.session_state.session_metadata["parties"] = [
-                p.strip() for p in parties_val.split(",") if p.strip()
-            ]
+            st.session_state.session_metadata["parties"] = list(parties_val)
             st.session_state.session_metadata["total_transmissions"] = len(transmissions)
             st.session_state.pipeline_step = "EXPORTED"
             st.rerun()
 
 
-def _perform_self_healing(op_val: str, parties_val: str, date_val: str):
+def _perform_self_healing(op_val: str, parties_val: list, date_val: str):
     from backend.llm_client import correct_transmission
 
     corrections = (
         f"Einsatzname: {op_val}\n"
-        f"Beteiligte Parteien: {parties_val}\n"
+        f"Beteiligte Parteien: {', '.join(parties_val)}\n"
         f"Datum: {date_val}"
     )
     transmissions = st.session_state.get("transmissions_data", [])

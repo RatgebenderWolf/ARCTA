@@ -770,3 +770,64 @@ def segment_conversations(transmissions: List[dict], user_context: str = "") -> 
         for g in sorted(raw_groups, key=lambda g: min(g))
     ]
     return {"groups": groups, "cost_usd": _review_cost()}
+
+
+# ---------------------------------------------------------------------------
+# Einsatzbezeichnung (KI-Vorschlag für die Metadaten)
+# ---------------------------------------------------------------------------
+
+OPERATION_NAME_PROMPT = """\
+SYSTEM:
+Du bist eine hochpräzise Analyse-Einheit für den österreichischen BOS-Sprechfunk (Feuerwehr, Rettung, Bundesheer). Dir liegt das vollständige, bereits veredelte Funkprotokoll eines Einsatzes vor.
+
+AUFGABE: Schlage eine kurze, sachliche EINSATZBEZEICHNUNG vor (max. 8 Wörter), wie sie im Kopf eines Einsatzprotokolls steht — Einsatzart und, falls im Funkverkehr genannt, Ort (z.B. "Brandeinsatz Wohnhaus Leiben", "Verkehrsunfall B3 Melk").
+
+STRIKTE REGELN:
+1. Nutze ausschließlich Informationen aus dem Funkprotokoll und dem User-Kontext — erfinde KEINE Orte, Namen oder Einsatzarten.
+2. Ist die Einsatzart nicht erkennbar, setze operation_name auf einen leeren String.
+3. OUTPUT: Antworte AUSSCHLIESSLICH mit validem JSON dieser Form (keine Erklärungen, kein Markdown):
+{{"operation_name": "..."}}
+
+MANUELLER USER-KONTEXT:
+{user_context}
+
+FUNKPROTOKOLL (chronologisch):
+{protocol}"""
+
+
+def suggest_operation_name(transmissions: List[dict], user_context: str = "") -> dict:
+    """Lässt das LLM eine Einsatzbezeichnung aus dem veredelten Protokoll vorschlagen.
+
+    Rückgabe: ``{"operation_name": str, "cost_usd": float|None}``; bei Fehler oder
+    fehlendem Inhalt ist ``operation_name`` ein leerer String (Feld bleibt manuell).
+    """
+    lines = []
+    for tx in transmissions:
+        text = (tx.get("refined_text") or "").strip()
+        if not text or not (tx.get("raw_text") or "").strip():
+            continue
+        ent = tx.get("entities") or {}
+        lines.append(f"[{tx.get('timestamp_formatted', '')}] "
+                     f"{ent.get('sender', 'UNBEKANNT')} -> {ent.get('receiver', 'UNBEKANNT')}: {text}")
+    if not lines:
+        return {"operation_name": "", "cost_usd": 0.0}
+
+    prompt = OPERATION_NAME_PROMPT.format(
+        user_context=user_context or "Kein zusätzlicher Kontext.",
+        protocol="\n".join(lines),
+    )
+
+    _reset_cost_state()
+    try:
+        response_text = _http_post(prompt, max_tokens=256, label="Einsatzbezeichnung")
+    except RuntimeError as e:
+        logger.warning("Operation name suggestion failed (HTTP): %s", e)
+        return {"operation_name": "", "cost_usd": _review_cost()}
+
+    parsed = _parse_llm_json(response_text)
+    name = parsed.get("operation_name") if isinstance(parsed, dict) else None
+    if not isinstance(name, str):
+        logger.warning("Operation name suggestion returned no valid JSON: %s",
+                       (response_text or "")[:200])
+        return {"operation_name": "", "cost_usd": _review_cost()}
+    return {"operation_name": " ".join(name.split()), "cost_usd": _review_cost()}

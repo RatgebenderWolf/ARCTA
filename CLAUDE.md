@@ -82,6 +82,7 @@ Audio (.wav/.opus/.mp3)
   → segment_conversations()     # LLM-Grenzprüfung: verifiziert/korrigiert die Verkehrsgrenzen
   → review_conversation()       # EIN LLM-Call pro Funkverkehr: Korrektur, Sender/Empfänger,
                                  # Klassifikation, Splitting/Merging, rückwirkende Konsistenz
+  → suggest_operation_name()    # EIN LLM-Call je Session: KI-Vorschlag Einsatzbezeichnung
   → Export (JSON + PDF)
 ```
 
@@ -90,13 +91,13 @@ Audio (.wav/.opus/.mp3)
 **Backend-Module** (`src/backend/`):
 - `audio_file.py` — Pydub-Pipeline (Mono, 16 kHz), Peak-Normalisierung, `AudioChunk`-Dataclass, Silero-VAD + Energy-Fallback, `segment_audio()` / `segment_file()`
 - `stt_client.py` — POST an Whisper; erwartet verbose Response (`segments` + `words`); wrapping falls nur `{"text":...}` zurückkommt; exponentieller Backoff (2s, 4s)
-- `llm_client.py` — exakter BOS-System-Prompt; Payload mit `"format":"json"`, `temperature:0.0`; JSON-Validierungsschleife (max. 2 Korrekturversuche); `UNBEKANNT`-Fallback; `split_by_keywords()` (Regex-Segmentierung); `segment_conversations()` für die LLM-Grenzprüfung (Rohsegmente → verifizierte Funkverkehr-Partition; Fallback bei ungültigem JSON); `review_conversation()` für die gesamthafte Veredelung je Verkehr (darf teilen/zusammenführen, korrigiert rückwirkend); `_get_review_max_tokens()` (Token-Budget der Verkehrs-Calls, Default = `max_tokens`); `refine_transcription()` (per-Segment, nur noch Tests/Self-Healing). **Prompt-Caching:** `review_conversation()` trennt den statischen Prefix (`REVIEW_SYSTEM_PREFIX` = System+Ontologie+User-Kontext, über alle Verkehre einer Session identisch) vom variablen Teil (`REVIEW_TASK_TEMPLATE` = Zeitbereich+Verkehr) und übergibt ihn via `_http_post(..., cache_prefix=...)`. Online (OpenRouter) wird der Prefix als eigener Content-Part mit `cache_control` markiert; lokal (Ollama) nur vorangestellt. Der Prefix darf KEINE pro-Call wechselnden Werte enthalten, sonst greift der Cache nicht
+- `llm_client.py` — exakter BOS-System-Prompt; Payload mit `"format":"json"`, `temperature:0.0`; JSON-Validierungsschleife (max. 2 Korrekturversuche); `UNBEKANNT`-Fallback; `split_by_keywords()` (Regex-Segmentierung); `segment_conversations()` für die LLM-Grenzprüfung (Rohsegmente → verifizierte Funkverkehr-Partition; Fallback bei ungültigem JSON); `review_conversation()` für die gesamthafte Veredelung je Verkehr (darf teilen/zusammenführen, korrigiert rückwirkend); `_get_review_max_tokens()` (Token-Budget der Verkehrs-Calls, Default = `max_tokens`); `refine_transcription()` (per-Segment, nur noch Tests/Self-Healing); `suggest_operation_name()` (KI-Vorschlag Einsatzbezeichnung → `session_metadata["operation_name"]`, leer bei Fehler). **Prompt-Caching:** `review_conversation()` trennt den statischen Prefix (`REVIEW_SYSTEM_PREFIX` = System+Ontologie+User-Kontext, über alle Verkehre einer Session identisch) vom variablen Teil (`REVIEW_TASK_TEMPLATE` = Zeitbereich+Verkehr) und übergibt ihn via `_http_post(..., cache_prefix=...)`. Online (OpenRouter) wird der Prefix als eigener Content-Part mit `cache_control` markiert; lokal (Ollama) nur vorangestellt. Der Prefix darf KEINE pro-Call wechselnden Werte enthalten, sonst greift der Cache nicht
 - `conversation.py` — `group_into_conversations()` (heuristische Vorgruppierung per ENDE-Keyword / Zeit-Timeout) + `ends_conversation()` (prüft context_tags, refined_text **und raw_text**, da die Gruppierung vor der LLM-Veredelung läuft)
 - `exporter.py` — `export_json()` (neues Schema mit `transmission_id`, `timestamp_relative`, etc.); `export_pdf()` (Helvetica, DIN A4, 15mm Rand, `KeepTogether`-Timeline); `build_evaluation_export()` (ein JSON pro Audiodatei mit `text_raw` = roher STT-Output und `text` = LLM-korrigierter Text, für externe Evaluierung)
 
 **Frontend** (`src/frontend/`):
 - `views.py` — Phasen-Routing, Pipeline-Orchestrierung, Self-Healing-Loop
-- `components.py` — `render_transmission_table()`, `render_metadata_form()`
+- `components.py` — `render_transmission_table()`, `render_metadata_form()` (liefert `parties` als Liste), `render_parties_editor()` (➖/➕-Liste)
 
 **Einstiegspunkt:** `src/main.py` — Logging, State-Initialisierung, `render_phase()`
 
@@ -110,6 +111,7 @@ State-Keys (aktuelle Version):
 - `transmissions_data`: Liste der verarbeiteten Transmission-Dicts (neues Schema; jeder Eintrag trägt eine `session_id` = Funkverkehr-Zuordnung)
 - `session_metadata`: Globale Einsatz-Metadaten
 - `uploaded_files`, `processing`
+- Formular-State Validierung (Ausnahme: nicht in `main.py`, sondern beim ersten Rendern aus `session_metadata` vorbelegt; in `_process_uploaded_files()` verworfen): `field_date`, `field_operation_name`, `field_parties_list` (editierbare Parteien-Liste), `field_party_new` (Eingabe neue Partei)
 
 Neue Keys in `main.py` immer im Initialisierungsblock (`if "pipeline_step" not in st.session_state:`) ergänzen.
 

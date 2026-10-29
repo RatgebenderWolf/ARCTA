@@ -32,8 +32,48 @@ def render_transmission_table(transmissions: list):
     st.dataframe(df, use_container_width=True, hide_index=True)
 
 
-def render_metadata_form(meta: dict) -> tuple[str, str, str]:
-    col1, col2, col3 = st.columns(3)
+PARTIES_KEY = "field_parties_list"
+
+
+def _add_party():
+    name = " ".join((st.session_state.get("field_party_new") or "").split())
+    parties = st.session_state[PARTIES_KEY]
+    if name and name.casefold() not in {p.casefold() for p in parties}:
+        parties.append(name)
+
+
+def _remove_party(index: int):
+    parties = st.session_state[PARTIES_KEY]
+    if 0 <= index < len(parties):
+        parties.pop(index)
+
+
+def render_parties_editor(initial: list) -> list:
+    """Bearbeitbare Liste der beteiligten Parteien: ➖ entfernt, ➕ fügt hinzu."""
+    if PARTIES_KEY not in st.session_state:
+        st.session_state[PARTIES_KEY] = list(initial)
+    parties = st.session_state[PARTIES_KEY]
+
+    st.markdown("**Beteiligte Parteien**")
+    if not parties:
+        st.caption("Keine Parteien erfasst.")
+    for i, party in enumerate(parties):
+        c_name, c_btn = st.columns([8, 1], vertical_alignment="center")
+        c_name.markdown(f"- {party}")
+        c_btn.button("➖", key=f"party_rm_{i}_{party}", help=f"„{party}“ entfernen",
+                     on_click=_remove_party, args=(i,))
+
+    with st.form("party_add_form", clear_on_submit=True, border=False):
+        c_new, c_add = st.columns([8, 1], vertical_alignment="bottom")
+        c_new.text_input("Neue Partei", key="field_party_new",
+                         placeholder="Rufzeichen / Einheit eingeben")
+        c_add.form_submit_button("➕", help="Partei hinzufügen", on_click=_add_party)
+
+    return list(parties)
+
+
+def render_metadata_form(meta: dict) -> tuple[str, str, list]:
+    col1, col2 = st.columns(2)
 
     with col1:
         date_val = st.text_input(
@@ -46,12 +86,9 @@ def render_metadata_form(meta: dict) -> tuple[str, str, str]:
             "Einsatzbezeichnung",
             value=meta.get("operation_name", ""),
             key="field_operation_name",
+            help="Von der KI aus dem Funkverkehr vorgeschlagen — bitte prüfen und ggf. anpassen.",
         )
-    with col3:
-        parties_val = st.text_input(
-            "Beteiligte Parteien (kommagetrennt)",
-            value=", ".join(meta.get("parties", [])),
-            key="field_parties",
-        )
+
+    parties_val = render_parties_editor(meta.get("parties", []))
 
     return date_val, op_val, parties_val

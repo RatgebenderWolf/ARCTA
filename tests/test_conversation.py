@@ -6,7 +6,7 @@ import json
 import requests_mock as req_mock_lib
 
 from backend.conversation import group_into_conversations, ends_conversation
-from backend.llm_client import review_conversation, segment_conversations
+from backend.llm_client import review_conversation, segment_conversations, suggest_operation_name
 
 LLM_URL = "http://localhost:11434/api/generate"
 
@@ -159,3 +159,30 @@ class TestSegmentConversations:
         result = segment_conversations(txs)  # ohne Mock: darf kein HTTP machen
         assert result["groups"] is not None and len(result["groups"]) == 1
         assert len(result["groups"][0]) == 1
+
+
+class TestSuggestOperationName:
+    def test_returns_normalized_name(self):
+        txs = [_tx(0, 2, "Florian Melk von Tank Leiben, Brand Wohnhaus, kommen.")]
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, json={"response": json.dumps(
+                {"operation_name": "  Brandeinsatz   Wohnhaus Leiben "})}, status_code=200)
+            result = suggest_operation_name(txs, "Einsatz Leiben")
+            sent = m.request_history[0].json()["prompt"]
+        assert result["operation_name"] == "Brandeinsatz Wohnhaus Leiben"
+        assert "Brand Wohnhaus" in sent
+        assert "Einsatz Leiben" in sent
+
+    def test_invalid_json_returns_empty(self):
+        txs = [_tx(0, 2, "Test, kommen.")]
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, json={"response": "kein json"}, status_code=200)
+            result = suggest_operation_name(txs)
+        assert result["operation_name"] == ""
+
+    def test_only_squelch_skips_llm(self):
+        txs = [_tx(0, 2, "[Kein Text]", raw="")]
+        with req_mock_lib.Mocker() as m:
+            result = suggest_operation_name(txs)
+            assert m.call_count == 0
+        assert result["operation_name"] == ""
