@@ -12,6 +12,13 @@ ARCTA verarbeitet asynchrone Audio-Batches, rekonstruiert den Gesprächsverlauf 
 einer dreistufigen Hybrid-Segmentierung und überführt dialektbehaftete Rohdaten in ein
 normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
 
+> ⚠️ **Hinweis: KI-generierter Code**
+>
+> Dieses Projekt wurde mit KI (Claude Code von Anthropic) entwickelt. Der Quellcode
+> wurde keinem manuellen Code-Review unterzogen, sondern ausschließlich durch
+> automatisierte Tests (pytest) und praktische Erprobung geprüft. Nutzung auf eigene
+> Verantwortung.
+
 > **Datenschutz:** Standardmäßig läuft die gesamte Verarbeitung **lokal** auf der
 > eigenen Hardware (Whisper + Ollama via CUDA) — es verlassen keine Daten die Maschine.
 > Optional kann pro Dienst ein Online-Modus über OpenRouter aktiviert werden; dieser ist
