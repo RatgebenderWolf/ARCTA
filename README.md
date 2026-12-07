@@ -24,6 +24,23 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
 > Optional kann pro Dienst ein Online-Modus über OpenRouter aktiviert werden; dieser ist
 > ausschließlich für Übungs-, Test- oder synthetische Daten gedacht.
 
+> ⚠️ **Haftungsausschluss / keine Rechtsverbindlichkeit**
+>
+> ARCTA erzeugt Transkripte und Einsatzprotokolle **automatisiert mittels
+> KI-Spracherkennung und Sprachmodellen**. Diese Ausgaben können **Fehler, Auslassungen
+> oder Falschzuordnungen** enthalten (z. B. falsche Sender/Empfänger, verfälschte
+> Meldungstexte, falsche Priorität) und sind **nicht rechtsverbindlich**. Sie dürfen
+> **nicht** als alleinige Grundlage für einsatztaktische, medizinische, rechtliche oder
+> behördliche Entscheidungen dienen. Jede Ausgabe ist vor einer Verwendung **durch
+> fachkundige Personen manuell zu prüfen und freizugeben**. Die Software wird „wie
+> besehen" (AS IS) ohne jegliche Gewährleistung bereitgestellt; die Nutzung erfolgt auf
+> **eigenes Risiko und eigene Verantwortung**. Eine Haftung für Schäden aus der Nutzung
+> ist — soweit gesetzlich zulässig — ausgeschlossen.
+>
+> **Datenschutz/DSGVO:** Verarbeitete Funkaufnahmen können personenbezogene und
+> einsatztaktische Daten enthalten. Für die Rechtmäßigkeit der Verarbeitung (Rechtsgrund,
+> Einwilligung, Löschfristen) ist allein der Betreiber verantwortlich.
+
 ---
 
 ## Features
@@ -198,3 +215,71 @@ ARCTA/
 
 Weitere technische Details: [`docs/architecture.md`](docs/architecture.md) und die
 vollständige Spezifikation in [`docs/requirements.md`](docs/requirements.md).
+
+---
+
+## Verwendete Drittsoftware (Danksagung)
+
+ARCTA baut auf freier Software Dritter auf. Diese Komponenten werden **nicht
+mitgeliefert**, sondern beim Setup über `pip` bzw. systemweit installiert; eine
+rechtliche Nennungspflicht entsteht erst bei einer Weitergabe der jeweiligen Binaries.
+Die folgende Auflistung erfolgt als Danksagung und zur Transparenz. Alle Rechte und
+Marken liegen bei den jeweiligen Projekten.
+
+**Python-Bibliotheken (Laufzeit):**
+
+| Komponente | Lizenz | Zweck |
+|---|---|---|
+| [Streamlit](https://streamlit.io) | Apache-2.0 | Web-UI |
+| [Requests](https://requests.readthedocs.io) | Apache-2.0 | HTTP-Client (STT/LLM/OpenRouter) |
+| [pydub](https://github.com/jiaaro/pydub) | MIT | Audio-Konvertierung |
+| [PyYAML](https://pyyaml.org) | MIT | Config-/Ontologie-Parsing |
+| [silero-vad](https://github.com/snakers4/silero-vad) | MIT | Sprachaktivitätserkennung (VAD) |
+| [NumPy](https://numpy.org) | BSD-3-Clause | numerische Audio-Verarbeitung |
+| [SciPy](https://scipy.org) | BSD-3-Clause | Signalverarbeitung |
+| [ReportLab](https://www.reportlab.com) | BSD-3-Clause | PDF-Export |
+| [python-dotenv](https://github.com/theskumar/python-dotenv) | BSD-3-Clause | `.env`-Verwaltung |
+| [PySoundFile](https://github.com/bastibe/python-soundfile) | BSD-3-Clause | Audio-I/O (nutzt libsndfile) |
+| [PyTorch](https://pytorch.org) | BSD-3-Clause | ML-Backend für silero-vad (optional/CUDA) |
+
+**Nur für Tests:** [pytest](https://pytest.org) (MIT), [pytest-cov](https://github.com/pytest-dev/pytest-cov) (MIT),
+[requests-mock](https://requests-mock.readthedocs.io) (Apache-2.0).
+
+**Externe Tools & Dienste (nicht gebündelt, separat zu installieren bzw. per Netzwerk angebunden):**
+
+| Komponente | Lizenz / Status | Anbindung |
+|---|---|---|
+| [FFmpeg](https://ffmpeg.org) | LGPL-2.1+ (je nach Build ggf. GPL) | Subprozess über pydub |
+| [libsndfile](http://libsndfile.github.io/libsndfile/) | LGPL-2.1+ | dynamisch via PySoundFile |
+| [OpenAI Whisper](https://github.com/openai/whisper) | MIT | lokaler REST-Dienst (STT) |
+| [Ollama](https://ollama.com) | MIT | lokaler Dienst (LLM) |
+| [OpenRouter](https://openrouter.ai) | kommerzieller Cloud-Dienst (AGB) | optionaler Online-Modus |
+
+> Die LGPL-Komponenten (FFmpeg, libsndfile) werden ausschließlich als eigenständiger
+> Prozess bzw. als dynamisch geladene Bibliothek verwendet und nicht statisch
+> eingebunden oder verändert — es entsteht daraus keine Copyleft-Wirkung auf ARCTA.
+
+---
+
+## Lizenz & Nutzungsrechte
+
+**© 2026 Ralf Hörhager. Alle Rechte vorbehalten.**
+
+Dieses Repository ist **einsehbar (source-available), aber kein Open-Source-Projekt.**
+Der Quellcode wird ausschließlich zur **Ansicht** öffentlich bereitgestellt. Es wird
+**keine** Lizenz erteilt — insbesondere **nicht** das Recht, die Software oder Teile
+davon zu **nutzen, zu vervielfältigen, zu verändern, zu verbreiten oder abgeleitete
+Werke** zu erstellen. Jegliche über das Betrachten hinausgehende Nutzung bedarf der
+**vorherigen schriftlichen Zustimmung** des Rechteinhabers.
+
+> **Hinweis zu GitHub:** Mit der Veröffentlichung eines öffentlichen Repositorys wird
+> anderen GitHub-Nutzern gemäß den [GitHub-Nutzungsbedingungen](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users)
+> das Ansehen und **Forken innerhalb von GitHub** gestattet. Dies lässt sich bei einem
+> öffentlichen Repo technisch nicht verhindern. Wer Kontrolle darüber behalten will, hält
+> das Repository **privat** und gewährt Zugriff gezielt pro Person.
+
+Eine spätere Freigabe unter einer Open-Source-Lizenz bleibt ausdrücklich vorbehalten.
+Da alle direkten Abhängigkeiten permissiv sind und die LGPL-Tools nur „auf Armeslänge"
+angebunden werden, bestünde dafür **kein Copyleft-Zwang**; in Frage kämen dann u. a.
+**MIT**, **Apache-2.0** (permissiv, mit Patentschutz) oder **AGPL-3.0** (Copyleft inkl.
+Netzwerk-Nutzung).

@@ -12,6 +12,21 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
+### Hinzugefügt
+- **README – Abschnitt „Verwendete Drittsoftware (Danksagung)":** vollständige Auflistung
+  aller Python-Bibliotheken (Streamlit, Requests, pydub, PyYAML, silero-vad, NumPy, SciPy,
+  ReportLab, python-dotenv, PySoundFile, PyTorch), Test-Abhängigkeiten sowie externer Tools
+  und Dienste (FFmpeg, libsndfile, Whisper, Ollama, OpenRouter) mit jeweiliger Lizenz.
+- **README – Haftungsausschluss:** KI-Ausgaben sind fehleranfällig und **nicht
+  rechtsverbindlich**; manuelle fachliche Freigabe erforderlich; Bereitstellung „AS IS"
+  ohne Gewährleistung; DSGVO-Verantwortung beim Betreiber.
+- **README – Abschnitt „Lizenz & Nutzungsrechte":** „© 2026 Ralf Hörhager. Alle Rechte
+  vorbehalten." Repository ist **source-available** (nur Ansicht), **kein** Open Source;
+  keine Nutzungs-/Kopier-/Änderungsrechte ohne schriftliche Zustimmung. Hinweis auf das
+  GitHub-seitige Fork-Recht bei öffentlichen Repos.
+
 ## [0.3.0] - 2026-10-29
 
 ### Hinzugefügt
