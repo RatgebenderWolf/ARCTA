@@ -271,15 +271,3 @@ Der Quellcode wird ausschließlich zur **Ansicht** öffentlich bereitgestellt. E
 davon zu **nutzen, zu vervielfältigen, zu verändern, zu verbreiten oder abgeleitete
 Werke** zu erstellen. Jegliche über das Betrachten hinausgehende Nutzung bedarf der
 **vorherigen schriftlichen Zustimmung** des Rechteinhabers.
-
-> **Hinweis zu GitHub:** Mit der Veröffentlichung eines öffentlichen Repositorys wird
-> anderen GitHub-Nutzern gemäß den [GitHub-Nutzungsbedingungen](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users)
-> das Ansehen und **Forken innerhalb von GitHub** gestattet. Dies lässt sich bei einem
-> öffentlichen Repo technisch nicht verhindern. Wer Kontrolle darüber behalten will, hält
-> das Repository **privat** und gewährt Zugriff gezielt pro Person.
-
-Eine spätere Freigabe unter einer Open-Source-Lizenz bleibt ausdrücklich vorbehalten.
-Da alle direkten Abhängigkeiten permissiv sind und die LGPL-Tools nur „auf Armeslänge"
-angebunden werden, bestünde dafür **kein Copyleft-Zwang**; in Frage kämen dann u. a.
-**MIT**, **Apache-2.0** (permissiv, mit Patentschutz) oder **AGPL-3.0** (Copyleft inkl.
-Netzwerk-Nutzung).
