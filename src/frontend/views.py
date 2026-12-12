@@ -10,12 +10,13 @@ import tempfile
 import time
 import uuid
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import streamlit as st
 import yaml
 
-from frontend.components import render_metadata_form, render_transmission_table
+from frontend.components import PARTIES_KEY, render_metadata_form, render_transmission_table
 
 WORK_DIR = Path(__file__).resolve().parent.parent.parent / "work"
 CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "config.yaml"
@@ -536,6 +537,53 @@ def _render_validation():
             st.rerun()
 
 
+PARTY_MATCH_THRESHOLD = 0.75
+
+
+def _transmission_entities(transmissions: list) -> list:
+    """Sender/Empfänger aller Funksprüche (≠ UNBEKANNT), in Reihenfolge, ohne Duplikate."""
+    seen, result = set(), []
+    for tx in transmissions:
+        ent = tx.get("entities") or {}
+        for name in (ent.get("sender"), ent.get("receiver")):
+            if name and name != "UNBEKANNT" and name.casefold() not in seen:
+                seen.add(name.casefold())
+                result.append(name)
+    return result
+
+
+def reconcile_parties(parties: list, transmissions: list) -> list:
+    """Gleicht die Parteien-Liste an die Schreibweise in den Funksprüchen an.
+
+    Eine Partei, die exakt (ohne Groß-/Kleinschreibung) als Sender/Empfänger vorkommt,
+    bleibt. Sonst wird sie durch den ähnlichsten Sender/Empfänger ersetzt, sofern
+    dieser ausreichend ähnlich ist (≥ ``PARTY_MATCH_THRESHOLD``) und nicht schon einer
+    anderen Partei entspricht. Parteien ohne Treffer bleiben unverändert (der Benutzer
+    darf Parteien ergänzen, die im Funk nicht als Sender/Empfänger auftreten).
+    """
+    entities = _transmission_entities(transmissions)
+    entity_keys = {e.casefold() for e in entities}
+    taken = {p.casefold() for p in parties if p.casefold() in entity_keys}
+    result, seen = [], set()
+    for party in parties:
+        name = party
+        if party.casefold() not in entity_keys:
+            best, best_ratio = None, 0.0
+            for ent in entities:
+                if ent.casefold() in taken:
+                    continue
+                ratio = SequenceMatcher(None, party.casefold(), ent.casefold()).ratio()
+                if ratio > best_ratio:
+                    best, best_ratio = ent, ratio
+            if best is not None and best_ratio >= PARTY_MATCH_THRESHOLD:
+                name = best
+                taken.add(best.casefold())
+        if name.casefold() not in seen:
+            seen.add(name.casefold())
+            result.append(name)
+    return result
+
+
 def _perform_self_healing(op_val: str, parties_val: list, date_val: str):
     from backend.llm_client import correct_transmission
 
@@ -567,6 +615,12 @@ def _perform_self_healing(op_val: str, parties_val: list, date_val: str):
         bar.progress((i + 1) / max(len(transmissions), 1))
 
     st.session_state.transmissions_data = updated
+    # Die KI kann die vom Benutzer eingegebenen Parteinamen beim Self-Healing anders
+    # schreiben (z. B. „Lotze" → „Lotse"). Damit Parteien-Liste und Protokoll
+    # übereinstimmen, wird die Liste auf die Schreibweise der Funksprüche abgeglichen.
+    parties = reconcile_parties(parties_val, updated)
+    st.session_state.session_metadata["parties"] = parties
+    st.session_state[PARTIES_KEY] = list(parties)
     bar.empty()
     st.success("Self-Healing abgeschlossen.")
     st.rerun()

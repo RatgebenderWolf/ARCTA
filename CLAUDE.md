@@ -96,8 +96,8 @@ Audio (.wav/.opus/.mp3)
 - `exporter.py` — `export_json()` (neues Schema mit `transmission_id`, `timestamp_relative`, etc.); `export_pdf()` (Helvetica, DIN A4, 15mm Rand, `KeepTogether`-Timeline); `build_evaluation_export()` (ein JSON pro Audiodatei mit `text_raw` = roher STT-Output und `text` = LLM-korrigierter Text, für externe Evaluierung)
 
 **Frontend** (`src/frontend/`):
-- `views.py` — Phasen-Routing, Pipeline-Orchestrierung, Self-Healing-Loop
-- `components.py` — `render_transmission_table()`, `render_metadata_form()` (liefert `parties` als Liste), `render_parties_editor()` (➖/➕-Liste)
+- `views.py` — Phasen-Routing, Pipeline-Orchestrierung, Self-Healing-Loop; `reconcile_parties()` gleicht danach `session_metadata["parties"]` und `field_parties_list` an die KI-Schreibweise der Sender/Empfänger an (difflib, Schwelle `PARTY_MATCH_THRESHOLD` = 0.75)
+- `components.py` — `render_transmission_table()` (ohne Spalten Priorität/Tags — Daten bleiben im Record), `render_metadata_form()` (liefert `parties` als Liste), `render_parties_editor()` (➖/➕-Liste)
 - `trace_view.py` — `render_llm_trace_page()`: eigene, nur-lesende Seite für `work/llm_trace.log` (parst via `llm_client.read_llm_trace()`; `extract_usage()` holt Tokens/Kosten aus dem Response-Body)
 
 **Einstiegspunkt:** `src/main.py` — Logging, State-Initialisierung, `st.navigation` mit den Seiten „Verarbeitung" (`render_phase()`, Default) und „LLM-Protokoll" (`/llm-protokoll`). Sidebar-Einstellungen und Fehler-Log werden nach `_nav.run()` gerendert und erscheinen auf beiden Seiten.

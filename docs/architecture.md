@@ -43,7 +43,9 @@ Online-Modus über OpenRouter aktiviert werden.
 - **trace_view.py:** Nur-lesende Seite für `work/llm_trace.log` (Kennzahlen, Übersicht je
   Pipeline-Schritt, Einträge mit Tabs Output/Prompt/Parameter/Body, Filter, Download;
   Token/Kosten aus dem Response-Body via `extract_usage()`)
-- **views.py:** UI-Phasen (Ingestion, Validation inkl. Self-Healing, Export)
+- **views.py:** UI-Phasen (Ingestion, Validation inkl. Self-Healing, Export);
+  `reconcile_parties()` gleicht nach dem Self-Healing die Parteien-Liste an die
+  Sender/Empfänger-Schreibweise der korrigierten Funksprüche an
 - **components.py:** Wiederverwendbare UI-Widgets (Transmission-Tabelle, Metadaten-Form
   mit Parteien-Liste `render_parties_editor()`: ➖ entfernen / ➕ hinzufügen)
 

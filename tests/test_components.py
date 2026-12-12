@@ -39,3 +39,60 @@ class TestPartiesEditor:
         at.text_input(key="field_party_new").input("tank leiben")
         at.button[-1].click().run()
         assert at.session_state["result"] == ["Florian Melk", "Tank Leiben"]
+
+
+def _tx(sender, receiver, priority="FLASH", tags=("KOMMEN",)):
+    return {"timestamp_formatted": "00:00:01 - 00:00:02", "source_file": "a.wav",
+            "raw_text": "r", "refined_text": "t",
+            "entities": {"sender": sender, "receiver": receiver},
+            "message_type": "Meldung", "priority": priority, "context_tags": list(tags)}
+
+
+def _table_app():
+    from frontend.components import render_transmission_table
+    render_transmission_table([{
+        "timestamp_formatted": "00:00:01 - 00:00:02", "source_file": "a.wav",
+        "raw_text": "r", "refined_text": "t",
+        "entities": {"sender": "Florian Melk", "receiver": "Tank Leiben"},
+        "message_type": "Meldung", "priority": "FLASH", "context_tags": ["KOMMEN"]}])
+
+
+class TestTransmissionTable:
+    def test_priority_and_tags_hidden(self):
+        at = AppTest.from_function(_table_app, default_timeout=10)
+        at.run()
+        assert not at.exception
+        cols = list(at.dataframe[0].value.columns)
+        assert "Priorität" not in cols and "Tags" not in cols
+        assert {"Sender", "Empfänger", "Typ"} <= set(cols)
+
+
+class TestReconcileParties:
+    def test_llm_spelling_replaces_user_spelling(self):
+        from frontend.views import reconcile_parties
+        txs = [_tx("Florian Lotse", "Tank Leiben"), _tx("Tank Leiben", "Florian Lotse")]
+        assert reconcile_parties(["Tank Leiben", "Florian Lotze"], txs) == \
+            ["Tank Leiben", "Florian Lotse"]
+
+    def test_short_name(self):
+        from frontend.views import reconcile_parties
+        assert reconcile_parties(["Lotze"], [_tx("Lotse", "Melk")]) == ["Lotse"]
+
+    def test_exact_match_case_insensitive_kept(self):
+        from frontend.views import reconcile_parties
+        assert reconcile_parties(["tank leiben"], [_tx("Tank Leiben", "X")]) == ["tank leiben"]
+
+    def test_unmatched_user_party_kept(self):
+        from frontend.views import reconcile_parties
+        assert reconcile_parties(["Rettung Melk"], [_tx("Florian Lotse", "Tank Leiben")]) == \
+            ["Rettung Melk"]
+
+    def test_no_steal_of_entity_already_listed(self):
+        from frontend.views import reconcile_parties
+        # „Tank Leibn" darf nicht auf „Tank Leiben" gemappt werden, das schon gelistet ist
+        assert reconcile_parties(["Tank Leiben", "Tank Leibn"], [_tx("Tank Leiben", "X")]) == \
+            ["Tank Leiben", "Tank Leibn"]
+
+    def test_unknown_ignored(self):
+        from frontend.views import reconcile_parties
+        assert reconcile_parties(["UNBEKANT"], [_tx("UNBEKANNT", "UNBEKANNT")]) == ["UNBEKANT"]

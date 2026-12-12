@@ -24,8 +24,7 @@ def render_transmission_table(transmissions: list):
             "Sender": tx.get("entities", {}).get("sender", "-"),
             "Empfänger": tx.get("entities", {}).get("receiver", "-"),
             "Typ": tx.get("message_type", "-"),
-            "Priorität": tx.get("priority", "NORMAL"),
-            "Tags": ", ".join(tx.get("context_tags", [])),
+            # priority / context_tags bleiben im Datensatz (Export), werden hier nicht angezeigt
         })
 
     df = pd.DataFrame(rows)

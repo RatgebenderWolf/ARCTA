@@ -29,6 +29,17 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 ### Geändert
 - `main.py` nutzt `st.navigation`; die bisherige Oberfläche läuft als Seite
   „Verarbeitung", Sidebar-Einstellungen und Fehler-Log bleiben auf beiden Seiten sichtbar.
+- **Tabelle „Erkannte Funksprüche":** Die Spalten „Priorität" und „Tags" werden nicht
+  mehr angezeigt. Die Werte (`priority`, `context_tags`) bleiben im Datensatz und im
+  JSON-Export erhalten.
+
+### Behoben
+- **Beteiligte Parteien nach „Protokoll neu synchronisieren":** Schreibt die KI einen vom
+  Benutzer eingegebenen Parteinamen beim Self-Healing anders (z. B. „Lotze" → „Lotse"),
+  stand im Protokoll unter „Beteiligte Einheiten" noch die Eingabe des Benutzers, in den
+  Funksprüchen aber die KI-Schreibweise. Die Parteien-Liste wird nach dem Self-Healing
+  jetzt per Ähnlichkeitsabgleich (`views.reconcile_parties()`) auf die Schreibweise der
+  Sender/Empfänger angeglichen; Parteien ohne passenden Sender/Empfänger bleiben unverändert.
 
 ## [0.3.1] - 2026-12-07
 
