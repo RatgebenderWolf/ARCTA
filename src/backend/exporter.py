@@ -217,9 +217,14 @@ def operation_duration(transmissions: list) -> str:
 
 
 def sorted_parties(parties: list) -> list:
-    """Beteiligte Parteien alphabetisch (ohne Groß-/Kleinschreibung, Umlaute wie Grundlaut)."""
+    """Beteiligte Parteien alphabetisch (ohne Groß-/Kleinschreibung, Umlaute wie Grundlaut).
+
+    Sammeleinträge („A, B und C") werden defensiv in Einzelparteien zerlegt.
+    """
+    from backend.parties import unique_parties
+
     table = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
-    return sorted((p for p in parties if p), key=lambda p: (p.casefold().translate(table), p))
+    return sorted(unique_parties(parties), key=lambda p: (p.casefold().translate(table), p))
 
 
 def transmission_table_rows(transmissions: list) -> List[Tuple[str, str, str, str, str]]:

@@ -35,10 +35,13 @@ PARTIES_KEY = "field_parties_list"
 
 
 def _add_party():
-    name = " ".join((st.session_state.get("field_party_new") or "").split())
+    from backend.parties import split_parties
+
     parties = st.session_state[PARTIES_KEY]
-    if name and name.casefold() not in {p.casefold() for p in parties}:
-        parties.append(name)
+    # „A und B" / „A, B" ergibt einzelne Parteien
+    for name in split_parties(st.session_state.get("field_party_new") or ""):
+        if name.casefold() not in {p.casefold() for p in parties}:
+            parties.append(name)
 
 
 def _remove_party(index: int):

@@ -223,7 +223,7 @@ ARCTA/
 ├── src/
 │   ├── main.py              # Streamlit-Zentrale & State-Management
 │   ├── frontend/            # views.py (UI-Phasen), components.py (Widgets), trace_view.py (LLM-Protokoll-Seite), project_state.py (Projekt-Persistenz)
-│   └── backend/             # audio_file, stt_client, llm_client, exporter, project_store
+│   └── backend/             # audio_file, stt_client, llm_client, exporter, project_store, parties
 ├── tests/                   # pytest-Suite (Audio, Pipeline, Exporter)
 ├── docs/                    # architecture.md, requirements.md
 ├── work/                    # Arbeitsverzeichnis (Audio, Logs, LLM-Protokoll, Exporte, projects/)

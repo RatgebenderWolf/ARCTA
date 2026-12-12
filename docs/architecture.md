@@ -33,6 +33,10 @@ Online-Modus über OpenRouter aktiviert werden.
   (`group_into_conversations()` per ENDE-Keyword / Zeit-Timeout; dient als Fallback der
   LLM-Grenzprüfung). `ends_conversation()` prüft auch den Rohtext, da die Gruppierung
   vor der LLM-Veredelung läuft
+- **parties.py:** Ableitung der beteiligten Parteien aus Sender/Empfänger;
+  Mehrfach-Empfänger („A, B und C") werden für die Parteien-Liste in Einzelparteien
+  zerlegt (`split_parties()`, `unique_parties()`, `parties_from_transmissions()`),
+  im Funkspruch bleiben sie unverändert
 - **project_store.py:** Projekt-Speicher `work/projects/<id>.json` (`save_project()`
   atomar, `load_project()`, `list_projects()`, `delete_project()`, `project_title()`);
   nur hex-IDs zulässig (`is_valid_id()`, IDs kommen aus der URL)

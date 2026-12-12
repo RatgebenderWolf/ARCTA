@@ -240,3 +240,32 @@ class TestProjectEndToEnd:
         at.run()
         at.button(key="proj_close").click().run()
         assert at.session_state["set_llm_mode"] == "local"
+
+
+class TestMultiReceiverEndToEnd:
+    def test_multi_receiver_not_a_party_entry(self, mocked_backends, monkeypatch):
+        import backend.llm_client as lc
+
+        def review(group, ctx):
+            ts = group[0]["timestamp_relative"]
+            return {"transmissions": [
+                {"clean_text": "Lastrohr, Pumpe Rohr und Tankrohr von Einsatzleitung, kommen.",
+                 "sender": "Einsatzleitung", "receiver": "Lastrohr, Pumpe Rohr und Tankrohr",
+                 "message_type": "Meldung", "priority": "NORMAL", "keywords": [],
+                 "start_time": ts["start"], "end_time": ts["end"]},
+                {"clean_text": "Hier Pumpe Rohr, kommen.", "sender": "Pumpe Rohr",
+                 "receiver": "Einsatzleitung", "message_type": "Antwort", "priority": "NORMAL",
+                 "keywords": [], "start_time": ts["end"] + 1, "end_time": ts["end"] + 2},
+            ]}
+        monkeypatch.setattr(lc, "review_conversation", review)
+
+        at = _process(_app())
+        assert at.session_state["session_metadata"]["parties"] == \
+            ["Einsatzleitung", "Lastrohr", "Pumpe Rohr", "Tankrohr"]
+        assert at.session_state["field_parties_list"] == \
+            ["Einsatzleitung", "Lastrohr", "Pumpe Rohr", "Tankrohr"]
+        receivers = [tx["entities"]["receiver"] for tx in at.session_state["transmissions_data"]]
+        assert "Lastrohr, Pumpe Rohr und Tankrohr" in receivers
+        # Tabelle in der UI zeigt den Mehrfach-Empfänger vollständig
+        df = at.dataframe[0].value
+        assert "Lastrohr, Pumpe Rohr und Tankrohr" in list(df["Empfänger"])

@@ -55,6 +55,15 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   JSON-Export erhalten.
 
 ### Behoben
+- **Mehrfach-Empfänger erzeugten Sammeleinträge bei den Parteien:** Wird mit einem
+  Funkspruch mehrere Parteien gleichzeitig gerufen („Lastrohr, Pumpe Rohr und Tankrohr
+  von Einsatzleitung, kommen"), bleibt der Empfänger im Funkspruch, in der Tabelle und im
+  PDF vollständig stehen. In der Liste der beteiligten Parteien erscheinen jetzt aber
+  die einzelnen Parteien statt eines Eintrags „Lastrohr, Pumpe Rohr und Tankrohr"
+  (neues Modul `backend/parties.py`: Trennung an Komma, Semikolon, „und", „sowie", „&").
+  Gilt für die initiale Parteien-Liste, den Abgleich nach dem Self-Healing, das
+  manuelle Hinzufügen („A und B" → zwei Einträge) und das PDF. Der Review-Prompt
+  bittet das LLM zusätzlich, bei Sammelrufen alle Empfänger kommagetrennt anzugeben.
 - **Beteiligte Parteien nach „Protokoll neu synchronisieren":** Schreibt die KI einen vom
   Benutzer eingegebenen Parteinamen beim Self-Healing anders (z. B. „Lotze" → „Lotse"),
   stand im Protokoll unter „Beteiligte Einheiten" noch die Eingabe des Benutzers, in den

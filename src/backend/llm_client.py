@@ -643,7 +643,7 @@ Du bist eine hochpräzise Analyse-Einheit für den österreichischen BOS-Sprechf
 AUFGABE: Überprüfe den GESAMTEN Verkehr im Zusammenhang und korrigiere frühere Funksprüche rückwirkend, wenn sich aus dem späteren Verlauf neue Erkenntnisse ergeben (z.B. ein anfangs unbekannter Sender wird später namentlich genannt; ein Ortsname/Rufzeichen wird erst später eindeutig).
 
 STRIKTE REGELN:
-1. KONSISTENZ: Vereinheitliche Rufzeichen, Sender/Empfänger und Schreibweisen über den gesamten Verkehr. Übertrage später eindeutig erkannte Namen rückwirkend auf frühere "UNBEKANNT"-Einträge — aber nur, wenn der Kontext es klar hergibt.
+1. KONSISTENZ: Vereinheitliche Rufzeichen, Sender/Empfänger und Schreibweisen über den gesamten Verkehr. Werden mehrere Parteien gleichzeitig angerufen, nenne im receiver ALLE, durch Komma getrennt (z.B. "Lastrohr, Pumpe Rohr, Tankrohr"). Übertrage später eindeutig erkannte Namen rückwirkend auf frühere "UNBEKANNT"-Einträge — aber nur, wenn der Kontext es klar hergibt.
 2. KORREKTUR: Dialekt/akustische Fehler -> fehlerfreies Hochdeutsch in BOS-Funksyntax. clean_text OHNE Korrektur-Markierungen und ohne Wort-Dopplungen. Funkrufzeichen als gesprochenen Namen behalten (nicht durch Fahrzeugtyp ersetzen).
 3. SEGMENTIERUNG: Du DARFST Funksprüche teilen (wenn mehrere Sender/Durchsagen in einem Eintrag stecken) oder zusammenführen (wenn ein Funkspruch fälschlich getrennt wurde). Bewahre die chronologische Reihenfolge.
 4. ZEITSTEMPEL: Gib für jeden resultierenden Funkspruch start_time und end_time (Sekunden als float) an, innerhalb des unten angegebenen VERKEHRS-ZEITBEREICHS. Beim Zusammenführen den Bereich umspannen, beim Teilen sinnvoll aufteilen.

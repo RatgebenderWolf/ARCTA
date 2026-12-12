@@ -16,6 +16,7 @@ from pathlib import Path
 import streamlit as st
 import yaml
 
+from backend.parties import parties_from_transmissions, unique_parties
 from frontend import project_state
 from frontend.components import PARTIES_KEY, render_metadata_form, render_transmission_table
 
@@ -376,12 +377,8 @@ def _process_uploaded_files():
         transmissions = _refine_conversations(transmissions, user_context, file_stats, status_box)
         operation_name = _suggest_operation_name(transmissions, user_context, file_stats, status_box)
 
-    parties = sorted({
-        p
-        for tx in transmissions
-        for p in (tx["entities"]["sender"], tx["entities"]["receiver"])
-        if p and p != "UNBEKANNT"
-    })
+    # Einzelparteien: Mehrfach-Empfänger („A, B und C") werden aufgeteilt.
+    parties = sorted(parties_from_transmissions(transmissions), key=str.casefold)
 
     st.session_state.transmissions_data = transmissions
     st.session_state.session_metadata = {
@@ -611,15 +608,8 @@ PARTY_MATCH_THRESHOLD = 0.75
 
 
 def _transmission_entities(transmissions: list) -> list:
-    """Sender/Empfänger aller Funksprüche (≠ UNBEKANNT), in Reihenfolge, ohne Duplikate."""
-    seen, result = set(), []
-    for tx in transmissions:
-        ent = tx.get("entities") or {}
-        for name in (ent.get("sender"), ent.get("receiver")):
-            if name and name != "UNBEKANNT" and name.casefold() not in seen:
-                seen.add(name.casefold())
-                result.append(name)
-    return result
+    """Einzelparteien aller Sender/Empfänger (≠ UNBEKANNT; Mehrfach-Empfänger aufgeteilt)."""
+    return parties_from_transmissions(transmissions)
 
 
 def reconcile_parties(parties: list, transmissions: list) -> list:
@@ -631,6 +621,7 @@ def reconcile_parties(parties: list, transmissions: list) -> list:
     anderen Partei entspricht. Parteien ohne Treffer bleiben unverändert (der Benutzer
     darf Parteien ergänzen, die im Funk nicht als Sender/Empfänger auftreten).
     """
+    parties = unique_parties(parties)  # z. B. „A und B" vom Benutzer → zwei Parteien
     entities = _transmission_entities(transmissions)
     entity_keys = {e.casefold() for e in entities}
     taken = {p.casefold() for p in parties if p.casefold() in entity_keys}
