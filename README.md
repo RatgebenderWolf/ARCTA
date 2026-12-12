@@ -61,6 +61,9 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
   laufende Sitzung, wird nicht gespeichert
 - 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing;
   Einsatzbezeichnung mit KI-Vorschlag vorbelegt, beteiligte Parteien als Liste (➕/➖)
+- 💾 **Gespeicherte Projekte:** Bearbeitungsstand wird automatisch gespeichert und übersteht
+  Browser-Refresh und App-Neustart; Projekte fortsetzen, schließen oder beenden;
+  aus dem Export zurück zur Validierung
 - 📄 **Export:** strukturiertes `output.json` + druckfähiges PDF-Protokoll (ReportLab) mit
   Einsatzdaten inkl. Einsatzdauer und Funkspruch-Tabelle (Zeit, Empfänger, Sender, Funkspruch)
 - 🔍 **LLM-Protokoll:** temporäres `work/llm_trace.log` mit allen an das LLM gesendeten

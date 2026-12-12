@@ -58,7 +58,7 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   JSON-Export erhalten.
 
 ### Behoben
-- **Mehrfach-Empfänger erzeugten Sammeleinträge bei den Parteien:** Wird mit einem
+- **Mehrfach-Empfänger erzeugten Sammeleinträge bei den Parteien:** Werden mit einem
   Funkspruch mehrere Parteien gleichzeitig gerufen („Lastrohr, Pumpe Rohr und Tankrohr
   von Einsatzleitung, kommen"), bleibt der Empfänger im Funkspruch, in der Tabelle und im
   PDF vollständig stehen. In der Liste der beteiligten Parteien erscheinen jetzt aber
