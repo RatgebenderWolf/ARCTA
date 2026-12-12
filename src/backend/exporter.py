@@ -24,6 +24,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from version import APP_VERSION
+
 logger = logging.getLogger("arcta.exporter")
 
 
@@ -330,7 +332,7 @@ def export_pdf(session_data: dict, output_path: str) -> str:
     elements.append(HRFlowable(width="100%", thickness=0.5, color=colors.grey))
     elements.append(Spacer(1, 2 * mm))
     elements.append(Paragraph(
-        f"Erstellt am {datetime.now().strftime('%d.%m.%Y %H:%M')} mit ARCTA",
+        f"Erstellt am {datetime.now().strftime('%d.%m.%Y %H:%M')} mit ARCTA {APP_VERSION}",
         styles["normal"],
     ))
 

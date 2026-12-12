@@ -13,8 +13,8 @@ from dotenv import load_dotenv
 SRC_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SRC_DIR))
 
-# Anwendungsversion — bei jeder Änderung mit CHANGELOG.md synchron halten.
-APP_VERSION = "0.3.2"
+# Anwendungsversion — gepflegt in src/version.py (mit CHANGELOG.md synchron halten).
+from version import APP_VERSION  # noqa: E402
 
 WORK_DIR = SRC_DIR.parent / "work"
 os.makedirs(str(WORK_DIR), exist_ok=True)

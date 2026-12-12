@@ -506,6 +506,7 @@ Die Generierung des Dokuments `protokoll.pdf` erfolgt über die Bibliothek `repo
 * **Typografie:** Verwendung von Standard-Systemschriftarten (Helvetica / Helvetica-Bold). Schriftgrößen: Titel `22pt`, Sektions-Überschriften `14pt`, Fließtext `10pt` (`leading` `14pt`), Tabellenzellen der Funksprüche `9pt` (`leading` `12pt`).
 * **Einsatzdaten (Header-Block):** Tabelle mit Datum, Einsatzbezeichnung, **Einsatzdauer** (`HH:MM:SS`, Beginn des ersten bis Ende des letzten Funkspruchs; Squelch-/Rauschsegmente ohne Rohtext zählen nicht — `exporter.operation_duration()`), **Beteiligte Einheiten** (untereinander, alphabetisch ohne Groß-/Kleinschreibung, Umlaute wie Grundlaut — `exporter.sorted_parties()`), STT-/LLM-Modell und Anzahl Funksprüche.
 * **Funkspruch-Tabelle:** Chronologische Tabelle mit den Spalten **Zeit** (`HH:MM:SS`, Beginn), **Empfänger**, **Sender** und **Funkspruch** (korrigierter `refined_text`); Zeilen über `exporter.transmission_table_rows()`. Kopfzeile grau hinterlegt und auf Folgeseiten wiederholt (`repeatRows=1`), Zeilen abwechselnd hinterlegt, Text in den Zellen umbrochen. Zeitstempel von Funksprüchen mit Priorität `MAYDAY`/`FLASH`/`SEHR_DRINGEND` werden farbig und fett hervorgehoben. Nachrichtentyp, Priorität und Tags werden nicht als Spalten ausgegeben (bleiben im JSON).
+* **Fußzeile:** Unter der Tabelle „Erstellt am `TT.MM.JJJJ HH:MM` mit ARCTA `<Version>`" (Version aus `src/version.py`).
 
 ### 12.3 Evaluierungs-Export (`build_evaluation_export()`)
 

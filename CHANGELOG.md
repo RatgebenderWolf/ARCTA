@@ -6,7 +6,7 @@ Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0
 die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 > **Pflege:** Vor jedem `git push` mit einer Änderung wird hier ein Eintrag ergänzt
-> (nicht nur in der Commit-Message). Die Version in `src/main.py` (`APP_VERSION`)
+> (nicht nur in der Commit-Message). Die Version in `src/version.py` (`APP_VERSION`)
 > wird bei jedem Release-Bump mit der obersten Version dieser Datei synchron gehalten.
 > Noch nicht veröffentlichte Änderungen sammeln sich unter **[Unreleased]**.
 
@@ -49,6 +49,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   auf Folgeseiten wiederholt; Zeitstempel bei MAYDAY/FLASH/SEHR_DRINGEND bleiben farbig.
   Bei den Einsatzdaten gibt es neu die **Einsatzdauer** (`HH:MM:SS`, erster bis letzter
   Funkspruch). Die beteiligten Einheiten stehen untereinander und alphabetisch sortiert.
+- **PDF-Fußzeile mit ARCTA-Version:** „Erstellt am TT.MM.JJJJ HH:MM mit ARCTA 0.3.2".
+- `APP_VERSION` liegt jetzt in `src/version.py` (einzige Quelle für Sidebar und PDF);
+  ein Test prüft den Abgleich mit der obersten CHANGELOG-Version.
 - Veraltetes `use_container_width` durch `width="stretch"` ersetzt (Streamlit-Deprecation).
 - **Tabelle „Erkannte Funksprüche":** Die Spalten „Priorität" und „Tags" werden nicht
   mehr angezeigt. Die Werte (`priority`, `context_tags`) bleiben im Datensatz und im

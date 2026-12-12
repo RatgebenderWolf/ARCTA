@@ -222,6 +222,7 @@ ARCTA/
 │   └── ontology/            # regeln.yaml, funkbegriffe.yaml, lokal.yaml
 ├── src/
 │   ├── main.py              # Streamlit-Zentrale & State-Management
+│   ├── version.py           # APP_VERSION (Sidebar, PDF-Fußzeile)
 │   ├── frontend/            # views.py (UI-Phasen), components.py (Widgets), trace_view.py (LLM-Protokoll-Seite), project_state.py (Projekt-Persistenz)
 │   └── backend/             # audio_file, stt_client, llm_client, exporter, project_store, parties
 ├── tests/                   # pytest-Suite (Audio, Pipeline, Exporter)

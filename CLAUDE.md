@@ -103,6 +103,8 @@ Audio (.wav/.opus/.mp3)
 - `project_state.py` — Session ↔ Projekt: `PERSIST_KEYS` (pipeline_step, user_context, transmissions_data, session_metadata, field_date, field_operation_name, field_parties_list); `restore_from_url()` + `autosave()` laufen in `main.py` vor `_nav.run()`, `autosave()` zusätzlich danach (st.rerun() bricht vor dem Ende ab); `start_project()` am Ende von `_process_uploaded_files()`; `open_project()`/`close_project()`/`end_project()` nur als `on_click`-Callbacks verwenden (sie setzen Widget-Keys zurück). Projekt wird erst bei „Projekt beenden" gelöscht; `set_*`-Einstellungen bleiben dabei erhalten. Neuer persistenter Zustand → in `PERSIST_KEYS` aufnehmen
 - `trace_view.py` — `render_llm_trace_page()`: eigene, nur-lesende Seite für `work/llm_trace.log` (parst via `llm_client.read_llm_trace()`; `extract_usage()` holt Tokens/Kosten aus dem Response-Body)
 
+**Version:** `src/version.py` (`APP_VERSION`) — von `main.py` (Sidebar) und `exporter.py` (PDF-Fußzeile „Erstellt am … mit ARCTA x.y.z") importiert.
+
 **Einstiegspunkt:** `src/main.py` — Logging, State-Initialisierung, `st.navigation` mit den Seiten „Verarbeitung" (`render_phase()`, Default) und „LLM-Protokoll" (`/llm-protokoll`). Sidebar-Einstellungen und Fehler-Log werden nach `_nav.run()` gerendert und erscheinen auf beiden Seiten.
 
 ## Streamlit State Management (Kritisch)
@@ -194,7 +196,8 @@ Der LLM-Prompt erzeugt `clean_text`/`refined_text` ohne Korrektur-Markierungen; 
   - `CHANGELOG.md` — Eintrag unter `[Unreleased]`, kategorisiert in
     Hinzugefügt/Geändert/Behoben — nicht nur in der Commit-Message. Bei einem
     Versions-Bump `[Unreleased]` zu einer datierten Version machen und `APP_VERSION`
-    in `src/main.py` synchron ziehen.
+    in `src/version.py` synchron ziehen (einzige Quelle; Sidebar und PDF-Fußzeile lesen
+    daraus, `tests/test_exporter.py` prüft den Abgleich mit der obersten CHANGELOG-Version).
   - `README.md` — Features, Nutzung, Konfiguration, Projektstruktur
   - `docs/requirements.md` — Spezifikation, wenn sich Verhalten/Anforderungen ändern
   - `docs/architecture.md` — Module, Datenfluss, Schnittstellen

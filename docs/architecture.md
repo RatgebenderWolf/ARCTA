@@ -46,6 +46,7 @@ Online-Modus über OpenRouter aktiviert werden.
   Evaluierungs-Export (ein JSON pro Audiodatei mit Roh- und korrigiertem Text)
 
 ### Frontend (Streamlit, `src/frontend/`)
+- **version.py** (`src/`): `APP_VERSION`, gelesen von Sidebar und PDF-Fußzeile
 - **main.py:** Zentrale Orchestrierung und State-Management (`st.session_state`);
   Seitennavigation via `st.navigation`: „Verarbeitung" (`render_phase()`) und
   „LLM-Protokoll" (`trace_view.render_llm_trace_page()`, URL `/llm-protokoll`)

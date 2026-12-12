@@ -3,6 +3,7 @@ ARCTA - Exporter Tests
 Validates JSON schema (new format) and PDF generation (Helvetica, Funkspruch-Tabelle).
 """
 import json
+import re
 import os
 from datetime import datetime
 
@@ -398,3 +399,22 @@ class TestPdfLayout:
         assert header.split() == ["Zeit", "Empfänger", "Sender", "Funkspruch"]
         assert "00:00:01" in text and "01:00:00" in text
         assert "<ok>" in text
+
+
+class TestPdfFooter:
+    def test_footer_contains_app_version(self, tmp_path):
+        from version import APP_VERSION
+        data = {"session_metadata": {"date": "2026-12-12", "parties": []}, "transmissions": []}
+        out = tmp_path / "f.pdf"
+        export_pdf(data, str(out))
+        text = _pdf_text(out)
+        assert f"mit ARCTA {APP_VERSION}" in text
+        footer = next(l for l in text.splitlines() if "Erstellt am" in l)
+        assert re.search(r"Erstellt am \d{2}\.\d{2}\.\d{4} \d{2}:\d{2} mit ARCTA \d+\.\d+\.\d+", footer)
+
+    def test_version_matches_changelog(self):
+        from pathlib import Path
+        from version import APP_VERSION
+        changelog = (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+        top = re.search(r"^## \[(\d+\.\d+\.\d+)\]", changelog, re.MULTILINE).group(1)
+        assert APP_VERSION == top
