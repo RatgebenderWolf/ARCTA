@@ -173,15 +173,29 @@ Sidebar-Auswahl → `.env` → `config.yaml`.
    beteiligten Parteien per ➖ entfernen bzw. per ➕ ergänzen; bei kritischen
    Änderungen „Protokoll neu synchronisieren" (Self-Healing-Loop).
 4. **Export:** `output.json` und `protokoll.pdf` herunterladen; optional pro Audiodatei
-   ein Evaluierungs-JSON. Nach erfolgreichem Export werden temporäre `work/`-Dateien
-   automatisch und unwiderruflich gelöscht.
+   ein Evaluierungs-JSON. Nach erfolgreichem Export werden temporäre Audiodateien in
+   `work/` automatisch und unwiderruflich gelöscht. Mit „⬅️ Zurück zur Validierung"
+   lässt sich nachträglich noch etwas ändern.
+5. **Beenden:** „🗑️ Projekt beenden" (Export-Seite oder Sidebar) löscht das Projekt endgültig.
+
+### Projekte (Refresh-sicher)
+
+Nach der Verarbeitung wird der Stand automatisch als **Projekt** unter
+`work/projects/<id>.json` gespeichert und bei jeder Änderung aktualisiert. Die
+Projekt-ID steht in der URL (`?projekt=<id>`) — ein versehentlicher Browser-Refresh
+oder ein Neustart der App verliert also nichts. „Projekt schließen" in der Sidebar
+führt zurück zum Upload, das Projekt bleibt in der Liste **📁 Gespeicherte Projekte**
+und kann dort fortgesetzt oder gelöscht werden. Gelöscht wird erst beim Beenden.
+Hinweis: Während die Verarbeitung (STT/LLM) noch läuft, existiert noch kein Projekt —
+ein Refresh in diesem Moment bricht die Verarbeitung ab. Das LLM-Protokoll gehört
+immer zur zuletzt gestarteten Verarbeitung, nicht zum jeweils geöffneten Projekt.
 
 Was genau an das LLM gesendet wurde und was zurückkam, steht in `work/llm_trace.log`
 (ein Block pro Request). Bequemer geht es über die Seite **🧾 LLM-Protokoll** in der
 Sidebar-Navigation (`http://localhost:8501/llm-protokoll`): Kennzahlen, Übersicht je
 Pipeline-Schritt, aufklappbare Einträge mit Output/Prompt/Parametern/Body, Filter nach
 Schritt bzw. Fehlern und Download der Rohdatei. Die Datei wird beim Start der nächsten Verarbeitung bzw. beim
-Session-Reset gelöscht und enthält dieselben sensiblen Inhalte wie die Transkripte.
+Beenden des Projekts gelöscht und enthält dieselben sensiblen Inhalte wie die Transkripte.
 
 ---
 
@@ -207,11 +221,11 @@ ARCTA/
 │   └── ontology/            # regeln.yaml, funkbegriffe.yaml, lokal.yaml
 ├── src/
 │   ├── main.py              # Streamlit-Zentrale & State-Management
-│   ├── frontend/            # views.py (UI-Phasen), components.py (Widgets), trace_view.py (LLM-Protokoll-Seite)
-│   └── backend/             # audio_file, stt_client, llm_client, exporter
+│   ├── frontend/            # views.py (UI-Phasen), components.py (Widgets), trace_view.py (LLM-Protokoll-Seite), project_state.py (Projekt-Persistenz)
+│   └── backend/             # audio_file, stt_client, llm_client, exporter, project_store
 ├── tests/                   # pytest-Suite (Audio, Pipeline, Exporter)
 ├── docs/                    # architecture.md, requirements.md
-├── work/                    # flüchtiges Arbeitsverzeichnis (Audio, Logs, LLM-Protokoll, Exporte)
+├── work/                    # Arbeitsverzeichnis (Audio, Logs, LLM-Protokoll, Exporte, projects/)
 ├── requirements.txt
 ├── run.sh / run.bat
 └── .env.example

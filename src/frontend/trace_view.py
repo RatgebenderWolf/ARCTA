@@ -106,7 +106,7 @@ def render_llm_trace_page():
     st.header("🧾 LLM-Protokoll")
     st.caption("Alle LLM-Requests der aktuellen Verarbeitung (Prompt, Parameter, Antwort). "
                "Das Protokoll wird beim Start einer neuen Verarbeitung und beim "
-               "Session-Reset gelöscht.")
+               "Beenden des Projekts gelöscht.")
 
     entries = llm_client.read_llm_trace()
     top = st.columns([1, 1, 4])

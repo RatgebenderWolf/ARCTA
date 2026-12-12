@@ -48,7 +48,8 @@ if "pipeline_step" not in st.session_state:
     st.session_state.uploaded_files = []
     st.session_state.processing = False
 
-from frontend.views import render_phase, render_settings_sidebar  # noqa: E402
+from frontend.views import render_phase, render_project_sidebar, render_settings_sidebar  # noqa: E402
+from frontend import project_state  # noqa: E402
 from frontend.trace_view import render_llm_trace_page  # noqa: E402
 
 
@@ -78,12 +79,18 @@ def _page_pipeline():
 
 
 _apply_runtime_overrides()
+# Projekt nach Browser-Refresh aus ?projekt=<id> wiederherstellen; Änderungen aus
+# Callbacks/vorigem Lauf sichern (st.rerun() bricht vor dem Autosave am Ende ab).
+project_state.restore_from_url()
+project_state.autosave()
 _nav = st.navigation([
     st.Page(_page_pipeline, title="Verarbeitung", icon="📻", url_path="verarbeitung", default=True),
     st.Page(render_llm_trace_page, title="LLM-Protokoll", icon="🧾", url_path="llm-protokoll"),
 ])
 _nav.run()
+project_state.autosave()
 
+render_project_sidebar()
 render_settings_sidebar()
 st.sidebar.divider()
 st.sidebar.caption(f"ARCTA v{APP_VERSION} | Schritt: {st.session_state.pipeline_step}")

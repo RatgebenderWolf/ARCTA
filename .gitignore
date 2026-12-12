@@ -33,3 +33,5 @@ tests/fixtures/*.opus
 # Exports
 *.pdf
 output.json
+# Gespeicherte Projekte (enthalten Einsatzdaten)
+work/projects/

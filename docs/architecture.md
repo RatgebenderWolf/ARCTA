@@ -23,7 +23,7 @@ Online-Modus über OpenRouter aktiviert werden.
   Jeder HTTP-Call läuft über `_traced_post()` und wird mit Prompt, Parametern und
   Antwort in `work/llm_trace.log` (`LLM_TRACE_PATH`) protokolliert; `_http_post(label=…)`
   benennt den Pipeline-Schritt. `reset_llm_trace()` löscht die Datei (aufgerufen von
-  `views._process_uploaded_files()` und `views._reset_session()`).
+  `views._process_uploaded_files()` und `views._end_project()`).
   `parse_llm_trace()` / `read_llm_trace()` zerlegen die Datei wieder in strukturierte
   Einträge (Zeit, Schritt, Modus, Dauer, Parameter, Prompt-Teile, Status, Output, Body)
   für die Protokoll-Seite.
@@ -33,6 +33,9 @@ Online-Modus über OpenRouter aktiviert werden.
   (`group_into_conversations()` per ENDE-Keyword / Zeit-Timeout; dient als Fallback der
   LLM-Grenzprüfung). `ends_conversation()` prüft auch den Rohtext, da die Gruppierung
   vor der LLM-Veredelung läuft
+- **project_store.py:** Projekt-Speicher `work/projects/<id>.json` (`save_project()`
+  atomar, `load_project()`, `list_projects()`, `delete_project()`, `project_title()`);
+  nur hex-IDs zulässig (`is_valid_id()`, IDs kommen aus der URL)
 - **exporter.py:** JSON-Export (`output.json`), PDF-Protokoll (ReportLab) und
   Evaluierungs-Export (ein JSON pro Audiodatei mit Roh- und korrigiertem Text)
 
@@ -40,10 +43,16 @@ Online-Modus über OpenRouter aktiviert werden.
 - **main.py:** Zentrale Orchestrierung und State-Management (`st.session_state`);
   Seitennavigation via `st.navigation`: „Verarbeitung" (`render_phase()`) und
   „LLM-Protokoll" (`trace_view.render_llm_trace_page()`, URL `/llm-protokoll`)
+- **project_state.py:** Projekt-Persistenz der Session: `restore_from_url()` (lädt
+  `?projekt=<id>` nach Refresh, hält die URL synchron), `autosave()` (Snapshot-Vergleich,
+  in `main.py` vor und nach `_nav.run()`), `start_project()` (nach der Verarbeitung),
+  `open_project()`, `close_project()` (bleibt gespeichert), `end_project()` (löscht)
 - **trace_view.py:** Nur-lesende Seite für `work/llm_trace.log` (Kennzahlen, Übersicht je
   Pipeline-Schritt, Einträge mit Tabs Output/Prompt/Parameter/Body, Filter, Download;
   Token/Kosten aus dem Response-Body via `extract_usage()`)
-- **views.py:** UI-Phasen (Ingestion, Validation inkl. Self-Healing, Export);
+- **views.py:** UI-Phasen (Ingestion inkl. Liste gespeicherter Projekte, Validation inkl.
+  Self-Healing, Export inkl. „Zurück zur Validierung"/„Projekt beenden");
+  `render_project_sidebar()` (Projekt schließen/beenden);
   `reconcile_parties()` gleicht nach dem Self-Healing die Parteien-Liste an die
   Sender/Empfänger-Schreibweise der korrigierten Funksprüche an
 - **components.py:** Wiederverwendbare UI-Widgets (Transmission-Tabelle, Metadaten-Form

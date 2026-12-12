@@ -26,7 +26,7 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "config
 ONTOLOGY_DIR = Path(__file__).resolve().parent.parent.parent / "config" / "ontology"
 LEGACY_ONTOLOGY_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "ontology.yaml"
 # Temporäres Protokoll aller LLM-Requests/-Responses (wird bei jeder neuen
-# Verarbeitung und beim Session-Reset gelöscht).
+# Verarbeitung und beim Beenden eines Projekts gelöscht).
 LLM_TRACE_PATH = Path(__file__).resolve().parent.parent.parent / "work" / "llm_trace.log"
 
 # Akkumulator für die Kosten eines einzelnen refine_transcription()-Aufrufs.
@@ -207,7 +207,7 @@ def _build_prompt(
 
 
 def reset_llm_trace() -> None:
-    """Löscht das LLM-Protokoll (Start einer neuen Verarbeitung / Session-Reset)."""
+    """Löscht das LLM-Protokoll (Start einer neuen Verarbeitung / Projekt beenden)."""
     try:
         LLM_TRACE_PATH.unlink(missing_ok=True)
     except OSError as e:

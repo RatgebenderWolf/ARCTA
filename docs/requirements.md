@@ -414,6 +414,18 @@ Die Benutzeroberfläche wird mittels **Streamlit** realisiert. Da Streamlit bei 
 * `st.session_state.user_context`: Speicher für das optionale Freitextfeld der Einsatzdetails.
 * `st.session_state.transmissions_data`: Eine Liste von Dictionaries, welche die veredelten Segmente im exakten Format des LLM-Target-Schemas hält.
 * `st.session_state.session_metadata`: Globale Metadaten der aktuellen Verarbeitung (Datum, Einsatzname, Beteiligte).
+* `st.session_state.project_id`: ID des aktiven Projekts (hex), gespiegelt in der URL als `?projekt=<id>`.
+
+### Projekt-Persistenz (Refresh-Sicherheit)
+
+`st.session_state` geht bei einem Browser-Refresh verloren. Deshalb wird der Bearbeitungsstand nach erfolgreicher Verarbeitung als **Projekt** gespeichert (`src/backend/project_store.py`, `work/projects/<id>.json`, atomares Schreiben):
+
+* **Inhalt:** `pipeline_step`, `user_context`, `transmissions_data`, `session_metadata` sowie die noch nicht synchronisierten Formularwerte (`field_date`, `field_operation_name`, `field_parties_list`).
+* **Autosave:** Zu Beginn und am Ende jedes Reruns wird der Stand gespeichert, sofern er sich geändert hat (Snapshot-Vergleich).
+* **Wiederherstellung:** Ist `?projekt=<id>` gesetzt und die Session leer (Refresh, App-Neustart), wird das Projekt geladen. Ungültige/unbekannte IDs werden ignoriert (nur hex-IDs zulässig, kein Path-Traversal).
+* **Projektliste:** Die Upload-Seite listet alle gespeicherten Projekte (Fortsetzen / Löschen mit Bestätigung).
+* **Lebensdauer:** Ein Projekt wird erst gelöscht, wenn der Benutzer es **beendet** („🗑️ Projekt beenden", mit Bestätigung) oder in der Liste löscht. „Projekt schließen" kehrt zum Upload zurück, ohne zu löschen. Beim Beenden werden zusätzlich LLM-Protokoll und temporäres Audio gelöscht; die Sitzungs-Einstellungen (Modus/Modell) bleiben erhalten.
+* **Grenzen:** Während der laufenden Verarbeitung existiert noch kein Projekt; ein Refresh bricht sie ab. `work/llm_trace.log` bleibt global (zuletzt gestartete Verarbeitung).
 
 ---
 
@@ -431,6 +443,12 @@ Die Benutzeroberfläche wird mittels **Streamlit** realisiert. Da Streamlit bei 
 * **Metadaten:** Die Einsatzbezeichnung ist mit einem KI-Vorschlag vorbelegt (`llm_client.suggest_operation_name()`, ein LLM-Call nach der Veredelung auf Basis des veredelten Protokolls und des User-Kontexts; leer, wenn keine Einsatzart erkennbar ist) und bleibt frei editierbar. Die beteiligten Parteien (initial alle erkannten Sender/Empfänger ≠ `UNBEKANNT`) werden als Liste dargestellt: ➖ entfernt einen Eintrag, ➕ fügt einen neuen hinzu; Duplikate (case-insensitive) werden ignoriert.
 * **Der Self-Healing Loop (Kritisch):** Ändert der Benutzer manuell ein kritisches Feld (z. B. Korrektur des Einsatznamens in den globalen Metadaten oder fundamentale Anpassung eines Funkrufzeichens einer Partei), wird ein interaktiver Button **"Protokoll neu synchronisieren"** eingeblendet. Bei Aktivierung triggert das System im Hintergrund ein **LLM REPROCESS** über alle betroffenen Segmente. Das LLM erhält die manuellen Korrekturen als fixierte Parameter im `user_context`, um nachgelagerte Zuordnungen (z.B. Pronomen-Referenzen oder unvollständige Folgesätze) automatisch im gesamten Verlauf zu korrigieren. Nach dem Self-Healing wird die Parteien-Liste an die Schreibweise der korrigierten Sender/Empfänger angeglichen (`views.reconcile_parties()`: exakter Treffer bleibt, sonst Ersatz durch den ähnlichsten Sender/Empfänger mit Ähnlichkeit ≥ 0,75, der noch keiner anderen Partei entspricht; ohne Treffer bleibt die Partei unverändert), damit Metadaten und Protokoll übereinstimmen.
 * **Abschluss:** Ein Button **"Protokoll validieren & abschließen"** friert den Zustand ein, berechnet die finalen Metadaten und schaltet um auf Phase 3.
+
+#### Phase 3: Export
+
+* Vorschau (Datum, Einsatz, Anzahl, Timeline) und Downloads (`output.json`, `protokoll.pdf`, Evaluierungs-JSON je Audiodatei).
+* **Zurück zur Validierung:** Ein Button **"⬅️ Zurück zur Validierung"** setzt `pipeline_step` auf `"VALIDATION"`, damit nachträglich Metadaten geändert oder neu synchronisiert werden können; danach wird erneut abgeschlossen.
+* **Projekt beenden:** **"🗑️ Projekt beenden"** (mit Bestätigung) löscht das gespeicherte Projekt und setzt die Sitzung zurück.
 
 ---
 
@@ -532,7 +550,7 @@ Zusätzlich zum Protokoll erzeugt das System in Phase 3 **pro Audiodatei** ein s
 Das System muss defensiv programmiert werden und darf bei Fehlern in Subsystemen niemals unkontrolliert abstürzen.
 
 * **Zentrales Logging:** Alle Log-Ausgaben (Sicherheitsstufen INFO, WARNING, ERROR) müssen zeitgleich in die Standardausgabe (`stdout`) und in die Datei `work/errors.log` geschrieben werden. Jeder Eintrag benötigt einen ISO-8601-Zeitstempel.
-* **LLM-Protokoll:** Jeder LLM-Request (alle Pipeline-Schritte und Versuche, auch fehlgeschlagene) wird mit vollständigem Prompt, Request-Parametern (ohne API-Key), LLM-Output und komplettem Response-Body in `work/llm_trace.log` geschrieben. Die Datei ist temporär: Sie wird beim Start jeder neuen Verarbeitung und beim Session-Reset gelöscht. Die Weboberfläche bietet dafür eine eigene Seite **„LLM-Protokoll"** (Seitennavigation), die das Protokoll nur lesend und strukturiert darstellt: Kennzahlen (Calls, Fehlschläge, Dauer, Kosten), Übersicht je Pipeline-Schritt, je Request Output/Prompt/Parameter/Response-Body, Filter nach Schritt und Fehlern sowie Download der Rohdatei.
+* **LLM-Protokoll:** Jeder LLM-Request (alle Pipeline-Schritte und Versuche, auch fehlgeschlagene) wird mit vollständigem Prompt, Request-Parametern (ohne API-Key), LLM-Output und komplettem Response-Body in `work/llm_trace.log` geschrieben. Die Datei ist temporär: Sie wird beim Start jeder neuen Verarbeitung und beim Beenden eines Projekts gelöscht. Die Weboberfläche bietet dafür eine eigene Seite **„LLM-Protokoll"** (Seitennavigation), die das Protokoll nur lesend und strukturiert darstellt: Kennzahlen (Calls, Fehlschläge, Dauer, Kosten), Übersicht je Pipeline-Schritt, je Request Output/Prompt/Parameter/Response-Body, Filter nach Schritt und Fehlern sowie Download der Rohdatei.
 * **STT-Ausfallsicherheit:** Schlägt der Aufruf des Whisper-REST-Endpoints fehl (z. B. Verbindungsabbruch oder temporäre Überlastung der GPU), muss der `stt_client.py` einen exponentiellen Backoff-Retry-Mechanismus ausführen (3 Versuche, Startverzögerung 2 Sekunden). Ist der Dienst dauerhaft offline, bricht die Pipeline ab und meldet dem Benutzer über ein Streamlit-Error-Widget das Infrastrukturproblem.
 * **LLM-Ausfallsicherheit:** Bei Fehlern des Ollama-Dienstes greift das in Sektion 8 definierte Fallback-Verfahren (Rückfall auf Rohtext, Kennzeichnung als `"UNBEKANNT"`, Protokollierung im Logfile). Die UI muss den Benutzer mittels eines Warning-Banners darüber informieren, dass Segmente ohne semantische Veredelung dargestellt werden.
 * **Dateivalidierung:** Ungültige, beschädigte oder nicht unterstützte Audiodateien müssen beim Upload abgefangen werden. Das System verweigert die Verarbeitung der fehlerhaften Datei, isoliert diese und zeigt eine verständliche Fehlermeldung an, führt die restlichen Dateien des Batches jedoch fort.
@@ -549,7 +567,7 @@ Da BOS-Sprechfunk hochsensible Daten enthält, gelten kompromisslose Zero-Knowle
   - **LLM online:** Roh-Transkripte + Ontologie + User-Kontext + Verlaufsfenster → `openrouter.ai/api/v1/chat/completions`.
   - Vor Aktivierung ist die Vereinbarkeit mit dem Schutzbedarf der jeweiligen BOS-Daten zu prüfen. **Empfehlung:** Für sensitive Echtdaten ausschließlich lokalen Modus verwenden; Online-Modus nur für Übungs-, Test- oder synthetische Daten.
 * **Strikte Datenbereinigung:** Sobald der Benutzer in Phase 3 die Option **"Protokoll abschließen & Exportieren"** wählt und der Schreibvorgang von `output.json` und `protokoll.pdf` erfolgreich abgeschlossen wurde, muss das Backend eine automatische Bereinigungsroutine ausführen.
-* **Aktion:** Alle temporär erzeugten Audio-Fragmente, Zwischenstufen der Konvertierung sowie VAD-Schnitte im Ordner `work/` müssen mittels sicherer OS-Befehle physisch und unwiderruflich vom Speichermedium gelöscht werden. Lediglich das finale JSON, das PDF, das `errors.log` und das `llm_trace.log` verbleiben im Dateisystem; letzteres wird bei der nächsten Verarbeitung bzw. beim Session-Reset gelöscht.
+* **Aktion:** Alle temporär erzeugten Audio-Fragmente, Zwischenstufen der Konvertierung sowie VAD-Schnitte im Ordner `work/` müssen mittels sicherer OS-Befehle physisch und unwiderruflich vom Speichermedium gelöscht werden. Lediglich das finale JSON, das PDF, das `errors.log` und das `llm_trace.log` verbleiben im Dateisystem; letzteres wird bei der nächsten Verarbeitung bzw. beim Beenden des Projekts gelöscht. Gespeicherte Projekte unter `work/projects/` bleiben bis zum Beenden erhalten.
 
 ---
 

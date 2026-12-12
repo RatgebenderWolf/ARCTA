@@ -28,7 +28,7 @@ def render_transmission_table(transmissions: list):
         })
 
     df = pd.DataFrame(rows)
-    st.dataframe(df, use_container_width=True, hide_index=True)
+    st.dataframe(df, width="stretch", hide_index=True)
 
 
 PARTIES_KEY = "field_parties_list"
@@ -74,17 +74,22 @@ def render_parties_editor(initial: list) -> list:
 def render_metadata_form(meta: dict) -> tuple[str, str, list]:
     col1, col2 = st.columns(2)
 
+    # Bei wiederhergestelltem Projekt liegen die Werte schon in session_state —
+    # dann kein ``value=`` übergeben (sonst Streamlit-Warnung „default + Session State").
+    def _initial(key: str, value: str) -> dict:
+        return {} if key in st.session_state else {"value": value}
+
     with col1:
         date_val = st.text_input(
             "Einsatzdatum",
-            value=meta.get("date", ""),
             key="field_date",
+            **_initial("field_date", meta.get("date", "")),
         )
     with col2:
         op_val = st.text_input(
             "Einsatzbezeichnung",
-            value=meta.get("operation_name", ""),
             key="field_operation_name",
+            **_initial("field_operation_name", meta.get("operation_name", "")),
             help="Von der KI aus dem Funkverkehr vorgeschlagen — bitte prüfen und ggf. anpassen.",
         )
 

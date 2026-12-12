@@ -135,3 +135,12 @@ def short_silent_gap_16k(sample_rate_16k):
     silence = np.zeros(int(sr * 0.5), dtype=np.float32)
     speech2 = (np.sin(2 * np.pi * 550 * np.linspace(0, 1.5, int(sr * 1.5), endpoint=False)) * 0.5).astype(np.float32)
     return np.concatenate([speech1, silence, speech2])
+
+
+@pytest.fixture(autouse=True)
+def projects_dir(monkeypatch, tmp_path):
+    """Leitet den Projekt-Speicher in ein Temp-Verzeichnis um (nicht work/projects)."""
+    import backend.project_store
+    path = tmp_path / "projects"
+    monkeypatch.setattr(backend.project_store, "PROJECTS_DIR", path)
+    return path

@@ -25,10 +25,26 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Calls sind rot markiert und aufgeklappt; Download der Rohdatei.
 - `llm_client.parse_llm_trace()` / `read_llm_trace()`: Parser für das Protokollformat
   (Gegenstück zu `_write_trace()`).
+- **Gespeicherte Projekte:** Nach der Verarbeitung wird der Bearbeitungsstand als
+  Projekt in `work/projects/<id>.json` gespeichert (neues Modul `backend/project_store.py`,
+  Anbindung `frontend/project_state.py`) und bei jeder Änderung automatisch
+  aktualisiert — inkl. noch nicht synchronisierter Formularwerte. Die Projekt-ID steht in
+  der URL (`?projekt=<id>`): Ein Browser-Refresh (F5) oder App-Neustart stellt Phase,
+  Funksprüche und Metadaten wieder her. Auf der Upload-Seite listet „📁 Gespeicherte
+  Projekte" alle Projekte zum Fortsetzen oder Löschen.
+- **Projekt-Block in der Sidebar:** „Projekt schließen" (zurück zum Upload, bleibt
+  gespeichert) und „🗑️ Projekt beenden" (mit Bestätigung; löscht Projekt,
+  LLM-Protokoll und temporäres Audio).
+- **Phase 3 → Phase 2:** Button „⬅️ Zurück zur Validierung" im Export, um nachträglich
+  Metadaten zu ändern oder neu zu synchronisieren.
 
 ### Geändert
 - `main.py` nutzt `st.navigation`; die bisherige Oberfläche läuft als Seite
   „Verarbeitung", Sidebar-Einstellungen und Fehler-Log bleiben auf beiden Seiten sichtbar.
+- **„Neue Sitzung starten" ersetzt durch „Projekt beenden":** Ein Projekt (und damit
+  der Bearbeitungsstand) wird erst beim ausdrücklichen Beenden gelöscht; die
+  Sidebar-Einstellungen (Modus/Modell) bleiben dabei erhalten.
+- Veraltetes `use_container_width` durch `width="stretch"` ersetzt (Streamlit-Deprecation).
 - **Tabelle „Erkannte Funksprüche":** Die Spalten „Priorität" und „Tags" werden nicht
   mehr angezeigt. Die Werte (`priority`, `context_tags`) bleiben im Datensatz und im
   JSON-Export erhalten.

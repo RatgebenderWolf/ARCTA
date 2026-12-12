@@ -16,6 +16,7 @@ from pathlib import Path
 import streamlit as st
 import yaml
 
+from frontend import project_state
 from frontend.components import PARTIES_KEY, render_metadata_form, render_transmission_table
 
 WORK_DIR = Path(__file__).resolve().parent.parent.parent / "work"
@@ -156,6 +157,73 @@ def _render_upload():
     can_start = bool(st.session_state.get("uploaded_files"))
     if st.button("Verarbeitung starten", disabled=not can_start, type="primary"):
         _process_uploaded_files()
+
+    _render_saved_projects()
+
+
+_STEP_LABELS = {"UPLOAD": "Upload", "VALIDATION": "Validierung", "EXPORTED": "Export"}
+
+
+def _render_saved_projects():
+    """Liste der gespeicherten Projekte: fortsetzen oder endgültig löschen."""
+    from backend.project_store import list_projects
+
+    projects = list_projects()
+    if not projects:
+        return
+    st.divider()
+    st.subheader("📁 Gespeicherte Projekte")
+    st.caption("Projekte bleiben gespeichert, bis sie beendet werden — auch nach einem "
+               "Browser-Refresh oder Neustart der App.")
+    for p in projects:
+        c_info, c_open, c_del = st.columns([6, 2, 2], vertical_alignment="center")
+        c_info.markdown(
+            f"**{p['title']}**  \n"
+            f"Phase: {_STEP_LABELS.get(p['pipeline_step'], p['pipeline_step'])} · "
+            f"{p['transmissions']} Funksprüche · Datum {p['date'] or '–'} · "
+            f"zuletzt geändert {p['updated_at'].replace('T', ' ')}")
+        c_open.button("▶️ Fortsetzen", key=f"proj_open_{p['project_id']}",
+                      on_click=project_state.open_project, args=(p["project_id"],),
+                      width="stretch")
+        with c_del.popover("🗑️ Löschen", width="stretch"):
+            st.warning(f"Projekt „{p['title']}“ endgültig löschen?")
+            st.button("Endgültig löschen", key=f"proj_del_{p['project_id']}", type="primary",
+                      on_click=_delete_saved_project, args=(p["project_id"],))
+
+
+def _delete_saved_project(project_id: str):
+    from backend.project_store import delete_project
+
+    if project_id == project_state.active_project_id():
+        _end_project()
+    else:
+        delete_project(project_id)
+
+
+def render_project_sidebar():
+    """Sidebar-Block für das aktive Projekt: schließen (bleibt gespeichert) oder beenden."""
+    if not project_state.active_project_id():
+        return
+    from backend.project_store import project_title
+
+    title = project_title({k: st.session_state.get(k) for k in
+                           ("session_metadata", "transmissions_data")})
+    with st.sidebar.container(border=True):
+        st.markdown(f"📁 **Projekt:** {title}")
+        st.caption("Wird automatisch gespeichert — ein Refresh verliert nichts.")
+        st.button("Projekt schließen", key="proj_close", width="stretch",
+                  help="Zurück zum Upload. Das Projekt bleibt gespeichert und kann "
+                       "später fortgesetzt werden.",
+                  on_click=project_state.close_project)
+        _render_end_project_popover("proj_end_sidebar", st.sidebar)
+
+
+def _render_end_project_popover(key: str, where=st):
+    with where.popover("🗑️ Projekt beenden", width="stretch"):
+        st.warning("Das Projekt wird **endgültig gelöscht** (Funksprüche, Metadaten, "
+                   "LLM-Protokoll, temporäre Audiodateien). Exporte vorher herunterladen!")
+        st.button("Projekt beenden & löschen", key=key, type="primary",
+                  on_click=_end_project)
 
 
 def _process_uploaded_files():
@@ -333,6 +401,8 @@ def _process_uploaded_files():
         st.session_state.pop(key, None)
     st.session_state.processing = False
     st.session_state.pipeline_step = "VALIDATION"
+    # Ab hier ist der Stand ein „Projekt": gespeichert unter work/projects/, übersteht Refresh.
+    project_state.start_project()
 
     status_box.update(label="Verarbeitung abgeschlossen ✅", state="complete", expanded=False)
     st.rerun()
@@ -656,19 +726,26 @@ def _render_export():
 
     col_j, col_p = st.columns(2)
     with col_j:
-        if st.button("output.json herunterladen", type="primary", use_container_width=True):
+        if st.button("output.json herunterladen", type="primary", width="stretch"):
             _export_json(meta, transmissions)
     with col_p:
-        if st.button("protokoll.pdf herunterladen", type="primary", use_container_width=True):
+        if st.button("protokoll.pdf herunterladen", type="primary", width="stretch"):
             _export_pdf(meta, transmissions)
 
     st.divider()
     _render_evaluation_export(meta, transmissions)
 
     st.divider()
-    if st.button("Neue Sitzung starten", type="secondary"):
-        _reset_session()
-        st.rerun()
+    c_back, c_end = st.columns(2)
+    c_back.button("⬅️ Zurück zur Validierung", key="back_to_validation", width="stretch",
+                  help="Nachträglich Metadaten ändern oder neu synchronisieren.",
+                  on_click=_back_to_validation)
+    with c_end:
+        _render_end_project_popover("proj_end_export")
+
+
+def _back_to_validation():
+    st.session_state.pipeline_step = "VALIDATION"
 
 
 def _render_evaluation_export(meta: dict, transmissions: list):
@@ -691,7 +768,7 @@ def _render_evaluation_export(meta: dict, transmissions: list):
             file_name=filename,
             mime="application/json",
             key=f"eval_dl_{src}",
-            use_container_width=True,
+            width="stretch",
         )
 
 
@@ -754,19 +831,13 @@ def _cleanup_temp_audio():
                 _log_error(f"Cleanup failed for {path}: {e}")
 
 
-def _reset_session():
+def _end_project():
+    """Projekt beenden: gespeicherten Stand, LLM-Protokoll und temporäres Audio löschen."""
     from backend.llm_client import reset_llm_trace
 
     _cleanup_temp_audio()
     reset_llm_trace()
-    for key in list(st.session_state.keys()):
-        del st.session_state[key]
-    st.session_state.pipeline_step = "UPLOAD"
-    st.session_state.user_context = ""
-    st.session_state.transmissions_data = []
-    st.session_state.session_metadata = {}
-    st.session_state.uploaded_files = []
-    st.session_state.processing = False
+    project_state.end_project()
 
 
 def _fmt(seconds: float) -> str:
