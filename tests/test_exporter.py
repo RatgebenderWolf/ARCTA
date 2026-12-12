@@ -1,6 +1,6 @@
 """
 ARCTA - Exporter Tests
-Validates JSON schema (new format) and PDF generation (Helvetica, timeline layout).
+Validates JSON schema (new format) and PDF generation (Helvetica, Funkspruch-Tabelle).
 """
 import json
 import os
@@ -322,3 +322,79 @@ class TestPdfExport:
         path = export_pdf(data, out)
         assert os.path.exists(path)
         assert os.path.getsize(path) > 200
+
+
+def _pdf_text(path) -> str:
+    import shutil
+    import subprocess
+    if not shutil.which("pdftotext"):
+        pytest.skip("pdftotext nicht installiert")
+    return subprocess.run(["pdftotext", "-layout", str(path), "-"],
+                          capture_output=True, text=True, check=True).stdout
+
+
+def _tx(start, end, sender, receiver, text, raw="x", priority="NORMAL"):
+    return {"timestamp_relative": {"start": start, "end": end}, "raw_text": raw,
+            "refined_text": text, "entities": {"sender": sender, "receiver": receiver},
+            "priority": priority}
+
+
+class TestPdfLayout:
+    def test_operation_duration(self):
+        from backend.exporter import operation_duration
+        txs = [_tx(12.4, 16.2, "A", "B", "t"), _tx(3725.0, 3730.9, "B", "A", "t")]
+        assert operation_duration(txs) == "01:01:58"  # 3730.9 - 12.4
+
+    def test_operation_duration_ignores_squelch(self):
+        from backend.exporter import operation_duration
+        txs = [_tx(0.0, 1.0, "U", "U", "[Kein Text]", raw=""), _tx(10.0, 25.0, "A", "B", "t")]
+        assert operation_duration(txs) == "00:00:15"
+
+    def test_operation_duration_empty(self):
+        from backend.exporter import operation_duration
+        assert operation_duration([]) == "00:00:00"
+
+    def test_sorted_parties(self):
+        from backend.exporter import sorted_parties
+        assert sorted_parties(["Tank Leiben", "einsatzleitung", "Öblarn", "Lotse Nord", ""]) == \
+            ["einsatzleitung", "Lotse Nord", "Öblarn", "Tank Leiben"]
+
+    def test_table_rows_order_and_columns(self):
+        from backend.exporter import transmission_table_rows
+        rows = transmission_table_rows([
+            _tx(14.0, 16.0, "Einsatzleitung", "Lotse Nord", "Verstanden. Ende."),
+            _tx(1.5, 9.0, "Lotse Nord", "Einsatzleitung", "Meldung, kommen.", priority="FLASH"),
+        ])
+        assert rows == [
+            ("00:00:01", "Einsatzleitung", "Lotse Nord", "Meldung, kommen.", "FLASH"),
+            ("00:00:14", "Lotse Nord", "Einsatzleitung", "Verstanden. Ende.", "NORMAL"),
+        ]
+
+    def test_pdf_content(self, tmp_path):
+        data = {
+            "session_metadata": {
+                "date": "2026-12-12", "operation_name": "Bereitstellung & Übung",
+                "parties": ["Tank Leiben", "Einsatzleitung", "Lotse Nord"],
+                "used_models": {"stt_model": "s", "llm_model": "l"}, "total_transmissions": 2,
+            },
+            "transmissions": [
+                _tx(1.0, 9.0, "Lotse Nord", "Einsatzleitung", "Einsatzleitung von Lotse Nord, kommen."),
+                _tx(3600.0, 3605.0, "Einsatzleitung", "Lotse Nord", "Hier Einsatzleitung, <ok> Ende."),
+            ],
+        }
+        out = tmp_path / "p.pdf"
+        export_pdf(data, str(out))
+        text = _pdf_text(out)
+        assert "Einsatzdauer" in text and "01:00:04" in text
+        assert "Bereitstellung & Übung" in text
+        # Parteien untereinander, alphabetisch
+        lines = [l.strip() for l in text.splitlines()]
+        idx = [i for i, l in enumerate(lines) if l.endswith(("Einsatzleitung", "Lotse Nord", "Tank Leiben"))
+               and "von" not in l and "Hier" not in l][:3]
+        assert [lines[i].split()[-1] for i in idx] == ["Einsatzleitung", "Nord", "Leiben"]
+        assert idx == sorted(idx) and len(set(idx)) == 3
+        # Tabellenkopf in der gewünschten Reihenfolge
+        header = next(l for l in lines if l.startswith("Zeit"))
+        assert header.split() == ["Zeit", "Empfänger", "Sender", "Funkspruch"]
+        assert "00:00:01" in text and "01:00:00" in text
+        assert "<ok>" in text

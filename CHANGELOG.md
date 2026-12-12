@@ -44,6 +44,11 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **„Neue Sitzung starten" ersetzt durch „Projekt beenden":** Ein Projekt (und damit
   der Bearbeitungsstand) wird erst beim ausdrücklichen Beenden gelöscht; die
   Sidebar-Einstellungen (Modus/Modell) bleiben dabei erhalten.
+- **PDF-Protokoll neu gestaltet:** Die Funksprüche stehen jetzt in einer Tabelle mit den
+  Spalten Zeit, Empfänger, Sender und Funkspruch (korrigierter Text). Die Kopfzeile wird
+  auf Folgeseiten wiederholt; Zeitstempel bei MAYDAY/FLASH/SEHR_DRINGEND bleiben farbig.
+  Bei den Einsatzdaten gibt es neu die **Einsatzdauer** (`HH:MM:SS`, erster bis letzter
+  Funkspruch). Die beteiligten Einheiten stehen untereinander und alphabetisch sortiert.
 - Veraltetes `use_container_width` durch `width="stretch"` ersetzt (Streamlit-Deprecation).
 - **Tabelle „Erkannte Funksprüche":** Die Spalten „Priorität" und „Tags" werden nicht
   mehr angezeigt. Die Werte (`priority`, `context_tags`) bleiben im Datensatz und im

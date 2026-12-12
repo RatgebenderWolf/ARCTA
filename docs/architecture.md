@@ -36,7 +36,9 @@ Online-Modus über OpenRouter aktiviert werden.
 - **project_store.py:** Projekt-Speicher `work/projects/<id>.json` (`save_project()`
   atomar, `load_project()`, `list_projects()`, `delete_project()`, `project_title()`);
   nur hex-IDs zulässig (`is_valid_id()`, IDs kommen aus der URL)
-- **exporter.py:** JSON-Export (`output.json`), PDF-Protokoll (ReportLab) und
+- **exporter.py:** JSON-Export (`output.json`), PDF-Protokoll (ReportLab; Einsatzdaten
+  inkl. `operation_duration()` und `sorted_parties()`, Funkspruch-Tabelle über
+  `transmission_table_rows()`: Zeit | Empfänger | Sender | Funkspruch) und
   Evaluierungs-Export (ein JSON pro Audiodatei mit Roh- und korrigiertem Text)
 
 ### Frontend (Streamlit, `src/frontend/`)

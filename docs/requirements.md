@@ -503,15 +503,9 @@ Nach der Validierung generiert das System eine standardisierte JSON-Datei. Das D
 Die Generierung des Dokuments `protokoll.pdf` erfolgt über die Bibliothek `reportlab`. Da es sich um ein offizielles Protokoll handelt, gelten strikte Formatierungsvorgaben:
 
 * **Seitenlayout:** DIN A4 Hochformat, einheitlicher Seitenrand von `15mm` an allen Kanten.
-* **Typografie:** Verwendung von Standard-Systemschriftarten (Helvetica / Helvetica-Bold). Schriftgrößen: Titel `22pt`, Sektions-Überschriften `14pt`, Fließtext/Timeline `10pt` mit einem Zeilenabstand (`leading`) von `14pt`.
-* **Header-Block:** Tabellarische Darstellung der Einsatz-Metadaten (Einsatzname, Datum, Beteiligte Einheiten) im oberen Bereich der ersten Seite, optisch getrennt durch eine dezente, graue Linie (0.5pt).
-* **Timeline-Layout:** Chronologische Darstellung der Funksprüche. Jedes Element besteht aus:
-* Einem linksbündigen, fetten Zeitstempel im Format `[HH:MM:SS]` (berechnet aus den relativen Sekunden).
-* Der Sprecher-Relation in der Form: **Sender** → **Empfänger**.
-* Dem eingerückten, sauber formatierten `refined_text` im Blocksatz.
-
-
-* **Seitenumbruch-Schutz:** Überschriften und Timeline-Blöcke müssen mittels `KeepTogether` vor unschönen Seitenumbrüchen (Orphan-Lines) geschützt werden.
+* **Typografie:** Verwendung von Standard-Systemschriftarten (Helvetica / Helvetica-Bold). Schriftgrößen: Titel `22pt`, Sektions-Überschriften `14pt`, Fließtext `10pt` (`leading` `14pt`), Tabellenzellen der Funksprüche `9pt` (`leading` `12pt`).
+* **Einsatzdaten (Header-Block):** Tabelle mit Datum, Einsatzbezeichnung, **Einsatzdauer** (`HH:MM:SS`, Beginn des ersten bis Ende des letzten Funkspruchs; Squelch-/Rauschsegmente ohne Rohtext zählen nicht — `exporter.operation_duration()`), **Beteiligte Einheiten** (untereinander, alphabetisch ohne Groß-/Kleinschreibung, Umlaute wie Grundlaut — `exporter.sorted_parties()`), STT-/LLM-Modell und Anzahl Funksprüche.
+* **Funkspruch-Tabelle:** Chronologische Tabelle mit den Spalten **Zeit** (`HH:MM:SS`, Beginn), **Empfänger**, **Sender** und **Funkspruch** (korrigierter `refined_text`); Zeilen über `exporter.transmission_table_rows()`. Kopfzeile grau hinterlegt und auf Folgeseiten wiederholt (`repeatRows=1`), Zeilen abwechselnd hinterlegt, Text in den Zellen umbrochen. Zeitstempel von Funksprüchen mit Priorität `MAYDAY`/`FLASH`/`SEHR_DRINGEND` werden farbig und fett hervorgehoben. Nachrichtentyp, Priorität und Tags werden nicht als Spalten ausgegeben (bleiben im JSON).
 
 ### 12.3 Evaluierungs-Export (`build_evaluation_export()`)
 

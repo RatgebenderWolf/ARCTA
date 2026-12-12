@@ -1,6 +1,6 @@
 """
 ARCTA - Exporter
-JSON-Export und PDF-Protokoll (ReportLab, Helvetica, DIN A4, KeepTogether-Timeline)
+JSON-Export und PDF-Protokoll (ReportLab, Helvetica, DIN A4, Funkspruch-Tabelle)
 sowie Evaluierungs-JSON (LLM-Textvorhersage pro Audiodatei).
 """
 import json
@@ -17,7 +17,6 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     HRFlowable,
-    KeepTogether,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -164,6 +163,13 @@ def _build_styles() -> dict:
             fontSize=10,
             leading=14,
         ),
+        "cell": ParagraphStyle(
+            "Cell_ARCTA",
+            parent=base["Normal"],
+            fontName="Helvetica",
+            fontSize=9,
+            leading=12,
+        ),
         "ts": ParagraphStyle(
             "Timestamp_ARCTA",
             parent=base["Normal"],
@@ -181,6 +187,54 @@ def _build_styles() -> dict:
             alignment=4,  # JUSTIFY
         ),
     }
+
+
+_PRIORITY_COLORS = {
+    "MAYDAY": "#c0392b",
+    "FLASH": "#e67e22",
+    "SEHR_DRINGEND": "#f39c12",
+}
+
+
+def _tx_span(tx: dict) -> Tuple[float, float]:
+    ts = tx.get("timestamp_relative") or {}
+    if not isinstance(ts, dict):
+        return 0.0, 0.0
+    start = float(ts.get("start", 0.0) or 0.0)
+    return start, float(ts.get("end", start) or start)
+
+
+def operation_duration(transmissions: list) -> str:
+    """Einsatzdauer hh:mm:ss = Beginn des ersten bis Ende des letzten Funkspruchs.
+
+    Squelch-/Rauschsegmente (ohne Rohtext) zählen nicht, sofern es echte Funksprüche gibt.
+    """
+    content = [tx for tx in transmissions if (tx.get("raw_text") or "").strip()] or transmissions
+    if not content:
+        return _format_timestamp(0.0)
+    spans = [_tx_span(tx) for tx in content]
+    return _format_timestamp(max(0.0, max(e for _, e in spans) - min(s for s, _ in spans)))
+
+
+def sorted_parties(parties: list) -> list:
+    """Beteiligte Parteien alphabetisch (ohne Groß-/Kleinschreibung, Umlaute wie Grundlaut)."""
+    table = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
+    return sorted((p for p in parties if p), key=lambda p: (p.casefold().translate(table), p))
+
+
+def transmission_table_rows(transmissions: list) -> List[Tuple[str, str, str, str, str]]:
+    """Zeilen der PDF-Funkspruchtabelle: (Zeit, Empfänger, Sender, korrigierter Text, Priorität)."""
+    rows = []
+    for tx in sorted(transmissions, key=lambda t: _tx_span(t)[0]):
+        ent = tx.get("entities") or {}
+        rows.append((
+            _format_timestamp(_tx_span(tx)[0]),
+            ent.get("receiver") or "?",
+            ent.get("sender") or "?",
+            tx.get("refined_text", "") or "",
+            tx.get("priority", "NORMAL") or "NORMAL",
+        ))
+    return rows
 
 
 def export_pdf(session_data: dict, output_path: str) -> str:
@@ -210,66 +264,60 @@ def export_pdf(session_data: dict, output_path: str) -> str:
 
     # Metadata table
     meta = session_data.get("session_metadata", {})
+    transmissions = session_data.get("transmissions", [])
     elements.append(Paragraph("Einsatzdaten", styles["heading"]))
 
+    parties = sorted_parties(meta.get("parties", []))
     meta_rows = [
-        ["Datum", str(meta.get("date", "-"))],
-        ["Einsatzbezeichnung", str(meta.get("operation_name", "-"))],
-        ["Beteiligte Einheiten", ", ".join(meta.get("parties", []))],
-        ["STT-Modell", str(meta.get("used_models", {}).get("stt_model", "-"))],
-        ["LLM-Modell", str(meta.get("used_models", {}).get("llm_model", "-"))],
+        ["Datum", _escape(meta.get("date", "-"))],
+        ["Einsatzbezeichnung", _escape(meta.get("operation_name", "") or "-")],
+        ["Einsatzdauer", operation_duration(transmissions)],
+        ["Beteiligte Einheiten", "<br/>".join(_escape(p) for p in parties) or "-"],
+        ["STT-Modell", _escape(meta.get("used_models", {}).get("stt_model", "-"))],
+        ["LLM-Modell", _escape(meta.get("used_models", {}).get("llm_model", "-"))],
         ["Anzahl Funksprüche", str(meta.get("total_transmissions", 0))],
     ]
     meta_table = Table(
         [[Paragraph(k, styles["normal"]), Paragraph(v, styles["normal"])] for k, v in meta_rows],
-        colWidths=[55 * mm, 115 * mm],
+        colWidths=[55 * mm, 125 * mm],
     )
     meta_table.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
         ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f0f0f0")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
     elements.append(meta_table)
     elements.append(Spacer(1, 6 * mm))
 
-    # Timeline
+    # Funksprüche als Tabelle: Zeit | Empfänger | Sender | Funkspruch (korrigiert)
     elements.append(Paragraph("Funksprüche (Chronologisch)", styles["heading"]))
-    elements.append(HRFlowable(width="100%", thickness=0.5, color=colors.grey))
-    elements.append(Spacer(1, 2 * mm))
 
-    transmissions = session_data.get("transmissions", [])
     if transmissions:
-        for tx in transmissions:
-            ts_rel = tx.get("timestamp_relative", {})
-            start_sec = ts_rel.get("start", 0.0) if isinstance(ts_rel, dict) else 0.0
-            ts_str = _format_timestamp(float(start_sec))
-
-            sender = tx.get("entities", {}).get("sender", "?")
-            receiver = tx.get("entities", {}).get("receiver", "?")
-            refined = tx.get("refined_text", "")
-            priority = tx.get("priority", "NORMAL")
-            msg_type = tx.get("message_type", "")
-
-            color_map = {
-                "MAYDAY": colors.HexColor("#c0392b"),
-                "FLASH": colors.HexColor("#e67e22"),
-                "SEHR_DRINGEND": colors.HexColor("#f39c12"),
-            }
-            ts_color = color_map.get(priority, colors.black)
-
-            block = KeepTogether([
-                Paragraph(
-                    f'<font color="{ts_color}">[{ts_str}]</font>  '
-                    f'<b>{_escape(sender)}</b> → <b>{_escape(receiver)}</b>'
-                    + (f'  <i>({_escape(msg_type)})</i>' if msg_type else ""),
-                    styles["ts"],
-                ),
-                Paragraph(_escape(refined), styles["body"]),
-                Spacer(1, 3 * mm),
+        cell = styles["cell"]
+        header = [Paragraph(f"<b>{h}</b>", cell)
+                  for h in ("Zeit", "Empfänger", "Sender", "Funkspruch")]
+        rows = [header]
+        for ts_str, receiver, sender, text, priority in transmission_table_rows(transmissions):
+            ts_color = _PRIORITY_COLORS.get(priority)
+            ts_markup = (f'<font color="{ts_color}"><b>{ts_str}</b></font>' if ts_color else ts_str)
+            rows.append([
+                Paragraph(ts_markup, cell),
+                Paragraph(_escape(receiver), cell),
+                Paragraph(_escape(sender), cell),
+                Paragraph(_escape(text), cell),
             ])
-            elements.append(block)
+        tx_table = Table(rows, colWidths=[18 * mm, 36 * mm, 36 * mm, 90 * mm], repeatRows=1)
+        tx_table.setStyle(TableStyle([
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e0e0e0")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f7f7f7")]),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        elements.append(tx_table)
     else:
         elements.append(Paragraph("<i>Keine Funksprüche vorhanden.</i>", styles["normal"]))
 

@@ -61,7 +61,8 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
   laufende Sitzung, wird nicht gespeichert
 - 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing;
   Einsatzbezeichnung mit KI-Vorschlag vorbelegt, beteiligte Parteien als Liste (➕/➖)
-- 📄 **Export:** strukturiertes `output.json` + druckfähiges PDF-Protokoll (ReportLab)
+- 📄 **Export:** strukturiertes `output.json` + druckfähiges PDF-Protokoll (ReportLab) mit
+  Einsatzdaten inkl. Einsatzdauer und Funkspruch-Tabelle (Zeit, Empfänger, Sender, Funkspruch)
 - 🔍 **LLM-Protokoll:** temporäres `work/llm_trace.log` mit allen an das LLM gesendeten
   Prompts und den vollständigen Antworten (zur Nachvollziehbarkeit der Pipeline) —
   übersichtlich einsehbar auf der eigenen Seite **🧾 LLM-Protokoll** (Sidebar-Navigation)
