@@ -50,7 +50,8 @@ ARCTA/
 │   ├── frontend/
 │   │   ├── __init__.py
 │   │   ├── components.py    # UI-Widgets, Statusanzeigen, interaktive Tabellen
-│   │   └── views.py         # Ansichten für Upload-, Validierungs- und Exportphase
+│   │   ├── views.py         # Ansichten für Upload-, Validierungs- und Exportphase
+│   │   └── trace_view.py    # Eigene Seite zur Anzeige des LLM-Protokolls
 │   └── backend/
 │       ├── __init__.py
 │       ├── audio_file.py    # Audio-Konvertierung, Normalisierung und VAD-Schnitt
@@ -531,7 +532,7 @@ Zusätzlich zum Protokoll erzeugt das System in Phase 3 **pro Audiodatei** ein s
 Das System muss defensiv programmiert werden und darf bei Fehlern in Subsystemen niemals unkontrolliert abstürzen.
 
 * **Zentrales Logging:** Alle Log-Ausgaben (Sicherheitsstufen INFO, WARNING, ERROR) müssen zeitgleich in die Standardausgabe (`stdout`) und in die Datei `work/errors.log` geschrieben werden. Jeder Eintrag benötigt einen ISO-8601-Zeitstempel.
-* **LLM-Protokoll:** Jeder LLM-Request (alle Pipeline-Schritte und Versuche, auch fehlgeschlagene) wird mit vollständigem Prompt, Request-Parametern (ohne API-Key), LLM-Output und komplettem Response-Body in `work/llm_trace.log` geschrieben. Die Datei ist temporär: Sie wird beim Start jeder neuen Verarbeitung und beim Session-Reset gelöscht.
+* **LLM-Protokoll:** Jeder LLM-Request (alle Pipeline-Schritte und Versuche, auch fehlgeschlagene) wird mit vollständigem Prompt, Request-Parametern (ohne API-Key), LLM-Output und komplettem Response-Body in `work/llm_trace.log` geschrieben. Die Datei ist temporär: Sie wird beim Start jeder neuen Verarbeitung und beim Session-Reset gelöscht. Die Weboberfläche bietet dafür eine eigene Seite **„LLM-Protokoll"** (Seitennavigation), die das Protokoll nur lesend und strukturiert darstellt: Kennzahlen (Calls, Fehlschläge, Dauer, Kosten), Übersicht je Pipeline-Schritt, je Request Output/Prompt/Parameter/Response-Body, Filter nach Schritt und Fehlern sowie Download der Rohdatei.
 * **STT-Ausfallsicherheit:** Schlägt der Aufruf des Whisper-REST-Endpoints fehl (z. B. Verbindungsabbruch oder temporäre Überlastung der GPU), muss der `stt_client.py` einen exponentiellen Backoff-Retry-Mechanismus ausführen (3 Versuche, Startverzögerung 2 Sekunden). Ist der Dienst dauerhaft offline, bricht die Pipeline ab und meldet dem Benutzer über ein Streamlit-Error-Widget das Infrastrukturproblem.
 * **LLM-Ausfallsicherheit:** Bei Fehlern des Ollama-Dienstes greift das in Sektion 8 definierte Fallback-Verfahren (Rückfall auf Rohtext, Kennzeichnung als `"UNBEKANNT"`, Protokollierung im Logfile). Die UI muss den Benutzer mittels eines Warning-Banners darüber informieren, dass Segmente ohne semantische Veredelung dargestellt werden.
 * **Dateivalidierung:** Ungültige, beschädigte oder nicht unterstützte Audiodateien müssen beim Upload abgefangen werden. Das System verweigert die Verarbeitung der fehlerhaften Datei, isoliert diese und zeigt eine verständliche Fehlermeldung an, führt die restlichen Dateien des Batches jedoch fort.

@@ -63,7 +63,8 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
   Einsatzbezeichnung mit KI-Vorschlag vorbelegt, beteiligte Parteien als Liste (➕/➖)
 - 📄 **Export:** strukturiertes `output.json` + druckfähiges PDF-Protokoll (ReportLab)
 - 🔍 **LLM-Protokoll:** temporäres `work/llm_trace.log` mit allen an das LLM gesendeten
-  Prompts und den vollständigen Antworten (zur Nachvollziehbarkeit der Pipeline)
+  Prompts und den vollständigen Antworten (zur Nachvollziehbarkeit der Pipeline) —
+  übersichtlich einsehbar auf der eigenen Seite **🧾 LLM-Protokoll** (Sidebar-Navigation)
 - 📊 **Evaluierungs-Export:** pro Audiodatei ein JSON mit rohem STT-Text (`text_raw`)
   und LLM-korrigiertem Text (`text`) für den Qualitätsvergleich gegen Ground-Truth
 
@@ -176,7 +177,10 @@ Sidebar-Auswahl → `.env` → `config.yaml`.
    automatisch und unwiderruflich gelöscht.
 
 Was genau an das LLM gesendet wurde und was zurückkam, steht in `work/llm_trace.log`
-(ein Block pro Request). Die Datei wird beim Start der nächsten Verarbeitung bzw. beim
+(ein Block pro Request). Bequemer geht es über die Seite **🧾 LLM-Protokoll** in der
+Sidebar-Navigation (`http://localhost:8501/llm-protokoll`): Kennzahlen, Übersicht je
+Pipeline-Schritt, aufklappbare Einträge mit Output/Prompt/Parametern/Body, Filter nach
+Schritt bzw. Fehlern und Download der Rohdatei. Die Datei wird beim Start der nächsten Verarbeitung bzw. beim
 Session-Reset gelöscht und enthält dieselben sensiblen Inhalte wie die Transkripte.
 
 ---
@@ -203,7 +207,7 @@ ARCTA/
 │   └── ontology/            # regeln.yaml, funkbegriffe.yaml, lokal.yaml
 ├── src/
 │   ├── main.py              # Streamlit-Zentrale & State-Management
-│   ├── frontend/            # views.py (UI-Phasen), components.py (Widgets)
+│   ├── frontend/            # views.py (UI-Phasen), components.py (Widgets), trace_view.py (LLM-Protokoll-Seite)
 │   └── backend/             # audio_file, stt_client, llm_client, exporter
 ├── tests/                   # pytest-Suite (Audio, Pipeline, Exporter)
 ├── docs/                    # architecture.md, requirements.md

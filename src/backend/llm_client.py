@@ -217,7 +217,7 @@ def reset_llm_trace() -> None:
 def _write_trace(label: str, url: str, prompt_parts: List[str], params: dict,
                  status: Any, body: Any, content: Optional[str], duration: float) -> None:
     """Hängt einen LLM-Call (gesendeter Prompt + Antwort) lesbar an work/llm_trace.log an."""
-    sep = "=" * 100
+    sep = _TRACE_SEP
     lines = [
         sep,
         f"{time.strftime('%Y-%m-%d %H:%M:%S')} | {label} | {url} | {duration:.2f}s",
@@ -240,6 +240,91 @@ def _write_trace(label: str, url: str, prompt_parts: List[str], params: dict,
             f.write("\n".join(lines) + "\n\n")
     except OSError as e:
         logger.warning("LLM trace write failed: %s", e)
+
+
+_TRACE_SEP = "=" * 100
+_TRACE_SECTION_RE = re.compile(r"^----- (REQUEST|RESPONSE): (.+?) -----$", re.MULTILINE)
+
+
+def _parse_trace_header(header: str) -> dict:
+    """Zerlegt ``<zeit> | <label> | <url> | <dauer>s`` (Label darf '|' enthalten)."""
+    parts = header.split(" | ")
+    entry = {"timestamp": "", "label": header.strip(), "url": "", "duration": None}
+    if len(parts) >= 4:
+        entry["timestamp"] = parts[0].strip()
+        entry["label"] = " | ".join(parts[1:-2]).strip()
+        entry["url"] = parts[-2].strip()
+        try:
+            entry["duration"] = float(parts[-1].strip().rstrip("s"))
+        except ValueError:
+            pass
+    return entry
+
+
+def parse_llm_trace(text: str) -> List[Dict[str, Any]]:
+    """Zerlegt den Inhalt von work/llm_trace.log in strukturierte Einträge.
+
+    Gegenstück zu ``_write_trace()``. Jeder Eintrag: ``timestamp``, ``label``,
+    ``step`` (Label ohne Modus-Suffix), ``mode`` (local|online), ``url``,
+    ``duration``, ``params`` (dict oder Rohtext), ``prompts`` (Liste),
+    ``status`` (Text), ``ok`` (bool), ``output`` (str|None), ``body`` (str|None).
+    """
+    entries: List[Dict[str, Any]] = []
+    lines = text.split("\n")
+    # Header-Positionen: Zeile zwischen zwei Separator-Zeilen
+    starts = [i for i in range(1, len(lines) - 1)
+              if lines[i - 1] == _TRACE_SEP and lines[i + 1] == _TRACE_SEP]
+    for n, i in enumerate(starts):
+        end = starts[n + 1] - 1 if n + 1 < len(starts) else len(lines)
+        entry = _parse_trace_header(lines[i])
+        body_text = "\n".join(lines[i + 2:end])
+        sections = list(_TRACE_SECTION_RE.finditer(body_text))
+        prompts: List[str] = []
+        params: Any = None
+        status = ""
+        output = body = None
+        for k, m in enumerate(sections):
+            stop = sections[k + 1].start() if k + 1 < len(sections) else len(body_text)
+            content = body_text[m.end():stop].strip("\n")
+            kind, name = m.group(1), m.group(2)
+            if kind == "REQUEST" and name == "Parameter":
+                try:
+                    params = json.loads(content)
+                except ValueError:
+                    params = content
+            elif kind == "REQUEST" and name.startswith("Prompt"):
+                prompts.append(content)
+            elif kind == "RESPONSE" and name.startswith("Status"):
+                status = name[len("Status"):].strip()
+            elif kind == "RESPONSE" and name == "LLM-Output":
+                output = content
+            elif kind == "RESPONSE" and name.startswith("Vollständiger Body"):
+                body = content
+        label = entry["label"]
+        mm = re.match(r"^(.*?)\s*\((local|online)\)$", label)
+        entry.update(
+            step=mm.group(1) if mm else label,
+            mode=mm.group(2) if mm else "",
+            params=params,
+            prompts=prompts,
+            status=status,
+            ok=status == "200",
+            output=output,
+            body=body,
+        )
+        entries.append(entry)
+    return entries
+
+
+def read_llm_trace() -> List[Dict[str, Any]]:
+    """Liest und parst work/llm_trace.log; leere Liste, wenn (noch) nicht vorhanden."""
+    try:
+        return parse_llm_trace(LLM_TRACE_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        logger.warning("LLM trace read failed: %s", e)
+        return []
 
 
 def _traced_post(label: str, url: str, prompt_parts: List[str], params: dict,

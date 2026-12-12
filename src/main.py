@@ -14,7 +14,7 @@ SRC_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SRC_DIR))
 
 # Anwendungsversion — bei jeder Änderung mit CHANGELOG.md synchron halten.
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.3.2"
 
 WORK_DIR = SRC_DIR.parent / "work"
 os.makedirs(str(WORK_DIR), exist_ok=True)
@@ -38,7 +38,6 @@ logging.basicConfig(
 logger = logging.getLogger("arcta")
 
 st.set_page_config(page_title="ARCTA", page_icon="📻", layout="wide")
-st.title("ARCTA – Automated Radio Communication Transcription & Analysis")
 
 # --- Session State Initialization ---
 if "pipeline_step" not in st.session_state:
@@ -50,6 +49,7 @@ if "pipeline_step" not in st.session_state:
     st.session_state.processing = False
 
 from frontend.views import render_phase, render_settings_sidebar  # noqa: E402
+from frontend.trace_view import render_llm_trace_page  # noqa: E402
 
 
 def _apply_runtime_overrides():
@@ -71,8 +71,18 @@ def _apply_runtime_overrides():
             os.environ[env_key] = str(value)
 
 
+def _page_pipeline():
+    """Hauptseite: Upload → Validierung → Export."""
+    st.title("ARCTA – Automated Radio Communication Transcription & Analysis")
+    render_phase()
+
+
 _apply_runtime_overrides()
-render_phase()
+_nav = st.navigation([
+    st.Page(_page_pipeline, title="Verarbeitung", icon="📻", url_path="verarbeitung", default=True),
+    st.Page(render_llm_trace_page, title="LLM-Protokoll", icon="🧾", url_path="llm-protokoll"),
+])
+_nav.run()
 
 render_settings_sidebar()
 st.sidebar.divider()

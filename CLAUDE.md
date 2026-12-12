@@ -98,8 +98,9 @@ Audio (.wav/.opus/.mp3)
 **Frontend** (`src/frontend/`):
 - `views.py` — Phasen-Routing, Pipeline-Orchestrierung, Self-Healing-Loop
 - `components.py` — `render_transmission_table()`, `render_metadata_form()` (liefert `parties` als Liste), `render_parties_editor()` (➖/➕-Liste)
+- `trace_view.py` — `render_llm_trace_page()`: eigene, nur-lesende Seite für `work/llm_trace.log` (parst via `llm_client.read_llm_trace()`; `extract_usage()` holt Tokens/Kosten aus dem Response-Body)
 
-**Einstiegspunkt:** `src/main.py` — Logging, State-Initialisierung, `render_phase()`
+**Einstiegspunkt:** `src/main.py` — Logging, State-Initialisierung, `st.navigation` mit den Seiten „Verarbeitung" (`render_phase()`, Default) und „LLM-Protokoll" (`/llm-protokoll`). Sidebar-Einstellungen und Fehler-Log werden nach `_nav.run()` gerendert und erscheinen auf beiden Seiten.
 
 ## Streamlit State Management (Kritisch)
 
@@ -111,6 +112,7 @@ State-Keys (aktuelle Version):
 - `transmissions_data`: Liste der verarbeiteten Transmission-Dicts (neues Schema; jeder Eintrag trägt eine `session_id` = Funkverkehr-Zuordnung)
 - `session_metadata`: Globale Einsatz-Metadaten
 - `uploaded_files`, `processing`
+- Widget-Keys der LLM-Protokoll-Seite (nicht in `main.py` initialisiert): `trace_filter_steps`, `trace_only_errors`, `trace_refresh`, `trace_download`
 - Formular-State Validierung (Ausnahme: nicht in `main.py`, sondern beim ersten Rendern aus `session_metadata` vorbelegt; in `_process_uploaded_files()` verworfen): `field_date`, `field_operation_name`, `field_parties_list` (editierbare Parteien-Liste), `field_party_new` (Eingabe neue Partei)
 
 Neue Keys in `main.py` immer im Initialisierungsblock (`if "pipeline_step" not in st.session_state:`) ergänzen.
@@ -213,5 +215,5 @@ Der LLM-Prompt erzeugt `clean_text`/`refined_text` ohne Korrektur-Markierungen; 
 
 - Runtime-Fehler → `work/errors.log` (letzte 20 Zeilen in der Sidebar sichtbar)
 - Exports → `work/output.json`, `work/protokoll.pdf`
-- LLM-Protokoll → `work/llm_trace.log` (jeder Request: Prompt, Parameter, Antwort; `llm_client._traced_post()`); gelöscht via `reset_llm_trace()` bei Verarbeitungsstart und Session-Reset, nicht beim Export. Tests leiten `LLM_TRACE_PATH` per Fixture in `tmp_path` um
+- LLM-Protokoll → `work/llm_trace.log` (jeder Request: Prompt, Parameter, Antwort; `llm_client._traced_post()`; Format-Parser `parse_llm_trace()`, Anzeige auf der Seite „LLM-Protokoll"); gelöscht via `reset_llm_trace()` bei Verarbeitungsstart und Session-Reset, nicht beim Export. Tests leiten `LLM_TRACE_PATH` per Fixture in `tmp_path` um
 - Alle temporären Audio-Dateien in `work/` werden nach erfolgreichem Export automatisch gelöscht

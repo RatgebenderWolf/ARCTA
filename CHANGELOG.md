@@ -12,6 +12,24 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-12
+
+### Hinzugefügt
+- **Seite „🧾 LLM-Protokoll" in der Weboberfläche:** Die App hat jetzt eine
+  Seitennavigation (Sidebar: „Verarbeitung" / „LLM-Protokoll", URL `/llm-protokoll`).
+  Die neue Seite zeigt `work/llm_trace.log` übersichtlich an: Kennzahlen (Anzahl Calls,
+  Fehlschläge, Gesamtdauer, Kosten), Übersichtstabelle je Pipeline-Schritt (Calls,
+  Fehler, Dauer, Prompt-/Output-Tokens) und je Request einen aufklappbaren Eintrag mit
+  Tabs für LLM-Output (JSON formatiert), Prompt (inkl. Cache-Prefix-Teil), Parameter
+  und Response-Body. Filter nach Pipeline-Schritt und „Nur Fehler"; fehlgeschlagene
+  Calls sind rot markiert und aufgeklappt; Download der Rohdatei.
+- `llm_client.parse_llm_trace()` / `read_llm_trace()`: Parser für das Protokollformat
+  (Gegenstück zu `_write_trace()`).
+
+### Geändert
+- `main.py` nutzt `st.navigation`; die bisherige Oberfläche läuft als Seite
+  „Verarbeitung", Sidebar-Einstellungen und Fehler-Log bleiben auf beiden Seiten sichtbar.
+
 ## [0.3.1] - 2026-12-07
 
 ### Hinzugefügt

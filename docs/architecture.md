@@ -24,6 +24,9 @@ Online-Modus über OpenRouter aktiviert werden.
   Antwort in `work/llm_trace.log` (`LLM_TRACE_PATH`) protokolliert; `_http_post(label=…)`
   benennt den Pipeline-Schritt. `reset_llm_trace()` löscht die Datei (aufgerufen von
   `views._process_uploaded_files()` und `views._reset_session()`).
+  `parse_llm_trace()` / `read_llm_trace()` zerlegen die Datei wieder in strukturierte
+  Einträge (Zeit, Schritt, Modus, Dauer, Parameter, Prompt-Teile, Status, Output, Body)
+  für die Protokoll-Seite.
   `suggest_operation_name()` schlägt aus dem veredelten Protokoll die
   Einsatzbezeichnung vor (`{"operation_name": "..."}`, leer bei Fehler)
 - **conversation.py:** heuristische Vorgruppierung der Funksprüche in Funkverkehre
@@ -34,7 +37,12 @@ Online-Modus über OpenRouter aktiviert werden.
   Evaluierungs-Export (ein JSON pro Audiodatei mit Roh- und korrigiertem Text)
 
 ### Frontend (Streamlit, `src/frontend/`)
-- **main.py:** Zentrale Orchestrierung und State-Management (`st.session_state`)
+- **main.py:** Zentrale Orchestrierung und State-Management (`st.session_state`);
+  Seitennavigation via `st.navigation`: „Verarbeitung" (`render_phase()`) und
+  „LLM-Protokoll" (`trace_view.render_llm_trace_page()`, URL `/llm-protokoll`)
+- **trace_view.py:** Nur-lesende Seite für `work/llm_trace.log` (Kennzahlen, Übersicht je
+  Pipeline-Schritt, Einträge mit Tabs Output/Prompt/Parameter/Body, Filter, Download;
+  Token/Kosten aus dem Response-Body via `extract_usage()`)
 - **views.py:** UI-Phasen (Ingestion, Validation inkl. Self-Healing, Export)
 - **components.py:** Wiederverwendbare UI-Widgets (Transmission-Tabelle, Metadaten-Form
   mit Parteien-Liste `render_parties_editor()`: ➖ entfernen / ➕ hinzufügen)
