@@ -19,6 +19,7 @@ import yaml
 from backend.parties import parties_from_transmissions, unique_parties
 from frontend import project_state
 from frontend.components import PARTIES_KEY, render_metadata_form, render_transmission_table
+from frontend.progress import PipelineProgress, stt_part
 
 WORK_DIR = Path(__file__).resolve().parent.parent.parent / "work"
 CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "config.yaml"
@@ -247,12 +248,14 @@ def _process_uploaded_files():
     session_offset = 0.0
     user_context = st.session_state.get("user_context", "")
 
-    progress = st.progress(0, text="Verarbeitung gestartet...")
+    progress = PipelineProgress()
     status_box = st.status("Verarbeitung läuft…", expanded=True)
 
     for i, uploaded_file in enumerate(uploaded):
         status_box.update(label=f"Datei {i + 1}/{total_files}: {uploaded_file.name}")
         status_box.write(f"📂 **{uploaded_file.name}** — Konvertierung (Mono, 16 kHz) & VAD…")
+        file_label = f"Datei {i + 1}/{total_files} ({uploaded_file.name})"
+        progress.update("stt", i / total_files, f"{file_label} · Konvertierung & VAD")
         suffix = Path(uploaded_file.name).suffix or ".wav"
         stats = {
             "stt_runtime_seconds": 0.0,
@@ -275,6 +278,8 @@ def _process_uploaded_files():
             status_box.write(
                 f"🔊 {n_chunks} Sprachsegment(e) erkannt (Audiodauer {file_duration:.1f}s)."
             )
+            progress.update("stt", stt_part(i, total_files, 0, n_chunks),
+                            f"{file_label} · {n_chunks} Segment(e) erkannt")
 
             for j, chunk in enumerate(chunks):
                 global_start = session_offset + chunk.start_time
@@ -285,6 +290,8 @@ def _process_uploaded_files():
                 )
 
                 try:
+                    progress.update("stt", stt_part(i, total_files, j, n_chunks),
+                                    f"{file_label} · Segment {j + 1}/{n_chunks}")
                     status_box.write(f"🎙️ {seg_label}: STT-Transkription…")
                     t0 = time.perf_counter()
                     stt_result = transcribe_segment(
@@ -301,8 +308,6 @@ def _process_uploaded_files():
                     st.error(f"STT-Dienst nicht erreichbar: {e}")
                     st.session_state.processing = False
                     return
-
-                done = (i * n_chunks + j + 1) / (total_files * max(n_chunks, 1))
 
                 # Reines STT — keine LLM-Veredelung pro Segment mehr. Die
                 # Korrektur/Klassifikation erfolgt gesamthaft pro Funkverkehr
@@ -337,7 +342,8 @@ def _process_uploaded_files():
                     tx = {**base, "raw_text": raw_text, "refined_text": raw_text}
 
                 transmissions.append(tx)
-                progress.progress(min(done, 1.0), text=f"{uploaded_file.name} – Segment {j + 1}/{n_chunks}")
+                progress.update("stt", stt_part(i, total_files, j + 1, n_chunks),
+                                f"{file_label} · Segment {j + 1}/{n_chunks}")
 
             session_offset += file_duration
 
@@ -374,8 +380,11 @@ def _process_uploaded_files():
     operation_name = ""
     if transmissions:
         status_box.update(label="Funkverkehr-Veredelung…")
-        transmissions = _refine_conversations(transmissions, user_context, file_stats, status_box)
+        transmissions = _refine_conversations(transmissions, user_context, file_stats,
+                                              status_box, progress)
+        progress.update("name", 0.0, "LLM schlägt eine Einsatzbezeichnung vor")
         operation_name = _suggest_operation_name(transmissions, user_context, file_stats, status_box)
+    progress.finish()
 
     # Einzelparteien: Mehrfach-Empfänger („A, B und C") werden aufgeteilt.
     parties = sorted(parties_from_transmissions(transmissions), key=str.casefold)
@@ -384,6 +393,8 @@ def _process_uploaded_files():
     st.session_state.session_metadata = {
         "date": datetime.now().strftime("%Y-%m-%d"),
         "operation_name": operation_name,
+        # Unveränderter KI-Vorschlag (operation_name selbst ist vom Nutzer überschreibbar).
+        "operation_name_suggestion": operation_name,
         "parties": parties,
         "user_context": user_context,
         "used_models": {
@@ -479,7 +490,7 @@ def _attach_squelch(refined: list, squelch: list) -> None:
 
 
 def _refine_conversations(transmissions: list, user_context: str,
-                          file_stats: dict, status_box) -> list:
+                          file_stats: dict, status_box, progress=None) -> list:
     """Grenzt die Rohsegmente in Funkverkehre ab (Heuristik + LLM-Grenzprüfung)
     und veredelt jeden Verkehr gesamthaft in EINEM LLM-Call."""
     from backend.conversation import group_into_conversations
@@ -499,6 +510,8 @@ def _refine_conversations(transmissions: list, user_context: str,
 
     # 2. LLM-Grenzprüfung: verifiziert/korrigiert die Verkehrsgrenzen (nicht nur ENDE).
     status_box.write("🧩 LLM prüft die Funkverkehr-Grenzen…")
+    if progress:
+        progress.update("segment", 0.0, "LLM prüft, wo Funkverkehre beginnen und enden")
     t0 = time.perf_counter()
     seg = segment_conversations(content, user_context)
     _attribute_llm_cost(file_stats, _dominant_source(content),
@@ -514,6 +527,9 @@ def _refine_conversations(transmissions: list, user_context: str,
     for gi, group in enumerate(groups, 1):
         session_id = str(uuid.uuid4())
         status_box.write(f"🔁 Funkverkehr {gi}/{len(groups)}: {len(group)} Funksprüche werden veredelt…")
+        if progress:
+            progress.update("review", (gi - 1) / len(groups),
+                            f"Funkverkehr {gi}/{len(groups)} ({len(group)} Funksprüche)")
         t0 = time.perf_counter()
         rev = review_conversation(group, user_context)
         _attribute_llm_cost(file_stats, _dominant_source(group),

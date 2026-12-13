@@ -180,6 +180,20 @@ class TestSuggestOperationName:
             result = suggest_operation_name(txs)
         assert result["operation_name"] == ""
 
+    def test_uses_full_token_budget(self, monkeypatch):
+        # Reasoning-Modelle verbrauchten mit 256 Tokens das ganze Budget fürs „Denken".
+        import backend.llm_client as lc
+        seen = {}
+
+        def fake_post(prompt, max_tokens=None, cache_prefix=None, label=""):
+            seen["max_tokens"] = max_tokens
+            return json.dumps({"operation_name": "LKW-Brand B3 Leiben"})
+        monkeypatch.setattr(lc, "_http_post", fake_post)
+        result = suggest_operation_name([_tx(0, 2, "Brand LKW, kommen.")])
+        assert result["operation_name"] == "LKW-Brand B3 Leiben"
+        assert seen["max_tokens"] == lc._get_review_max_tokens()
+        assert seen["max_tokens"] > 256
+
     def test_only_squelch_skips_llm(self):
         txs = [_tx(0, 2, "[Kein Text]", raw="")]
         with req_mock_lib.Mocker() as m:

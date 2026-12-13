@@ -42,7 +42,8 @@ Online-Modus über OpenRouter aktiviert werden.
   nur hex-IDs zulässig (`is_valid_id()`, IDs kommen aus der URL)
 - **exporter.py:** JSON-Export (`output.json`), PDF-Protokoll (ReportLab; Einsatzdaten
   inkl. `operation_duration()` und `sorted_parties()`, Funkspruch-Tabelle über
-  `transmission_table_rows()`: Zeit | Empfänger | Sender | Funkspruch) und
+  `transmission_table_rows()`: Zeit | Empfänger | Sender | Funkspruch; Leerzeile zwischen
+  Funkverkehren via `conversation_blocks()`, Blockwechsel bei neuer `session_id`) und
   Evaluierungs-Export (ein JSON pro Audiodatei mit Roh- und korrigiertem Text)
 
 ### Frontend (Streamlit, `src/frontend/`)
@@ -63,7 +64,12 @@ Online-Modus über OpenRouter aktiviert werden.
   `reconcile_parties()` gleicht nach dem Self-Healing die Parteien-Liste an die
   Sender/Empfänger-Schreibweise der korrigierten Funksprüche an
 - **components.py:** Wiederverwendbare UI-Widgets (Transmission-Tabelle, Metadaten-Form
-  mit Parteien-Liste `render_parties_editor()`: ➖ entfernen / ➕ hinzufügen)
+  mit Parteien-Liste `render_parties_editor()`: ➖ entfernen / ➕ hinzufügen; KI-Vorschlag
+  der Einsatzbezeichnung aus `session_metadata["operation_name_suggestion"]` mit
+  „↩️ Vorschlag übernehmen")
+- **progress.py:** Fortschrittsanzeige der Verarbeitung (`PipelineProgress`: Schrittleiste
+  + `st.progress`); Schritte/Gewichte in `STAGES`, reine Berechnung `overall_fraction()` /
+  `stt_part()`
 
 ## Datenfluss
 ```

@@ -12,6 +12,27 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-13
+
+### Hinzugefügt
+- **Fortschrittsanzeige in Phase 1:** Schrittleiste (✅ erledigt / ⏳ aktiv / ⬜ offen)
+  über „Audio & Transkription → Funkverkehr-Grenzen → Veredelung (LLM) →
+  Einsatzbezeichnung" plus Ladebalken über die gesamte Pipeline mit Prozent, aktuellem
+  Schritt (Datei/Segment bzw. Funkverkehr x/y) und verstrichener Zeit. Bisher lief der
+  Balken nur während der STT-Phase. Neues Modul `frontend/progress.py`.
+- **Einsatzbezeichnung als überschreibbarer KI-Vorschlag:** Der Vorschlag wird zusätzlich
+  unverändert in `session_metadata["operation_name_suggestion"]` gespeichert. Wird das
+  Feld überschrieben, zeigt das Formular den KI-Vorschlag weiter an und bietet
+  „↩️ Vorschlag übernehmen" zum Wiederherstellen.
+- **PDF-Protokoll: Funkverkehre getrennt:** Zwischen zwei Funkverkehren (`session_id`)
+  steht in der Funkspruch-Tabelle eine Leerzeile (`exporter.conversation_blocks()`).
+
+### Behoben
+- **Einsatzbezeichnung blieb leer:** Der Vorschlags-Call hatte nur 256 Tokens Budget;
+  Reasoning-Modelle (z. B. `deepseek/deepseek-v4-flash`) verbrauchten es vollständig
+  fürs „Denken" und lieferten keinen Inhalt (`finish_reason: length`). Jetzt gilt das
+  normale Budget (`review_max_tokens` bzw. `max_tokens`).
+
 ## [0.3.2] - 2026-12-12
 
 ### Hinzugefügt

@@ -60,12 +60,16 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
   und Online-Modell je Service (STT/LLM) aus fixer Auswahlliste — gilt nur für die
   laufende Sitzung, wird nicht gespeichert
 - 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing;
-  Einsatzbezeichnung mit KI-Vorschlag vorbelegt, beteiligte Parteien als Liste (➕/➖)
+  Einsatzbezeichnung mit KI-Vorschlag vorbelegt (überschreibbar, „↩️ Vorschlag übernehmen"
+  stellt ihn wieder her), beteiligte Parteien als Liste (➕/➖)
+- 📶 **Fortschrittsanzeige:** Schrittleiste und Ladebalken über die gesamte Verarbeitung
+  (Transkription → Funkverkehr-Grenzen → Veredelung → Einsatzbezeichnung) mit Laufzeit
 - 💾 **Gespeicherte Projekte:** Bearbeitungsstand wird automatisch gespeichert und übersteht
   Browser-Refresh und App-Neustart; Projekte fortsetzen, schließen oder beenden;
   aus dem Export zurück zur Validierung
 - 📄 **Export:** strukturiertes `output.json` + druckfähiges PDF-Protokoll (ReportLab) mit
-  Einsatzdaten inkl. Einsatzdauer und Funkspruch-Tabelle (Zeit, Empfänger, Sender, Funkspruch)
+  Einsatzdaten inkl. Einsatzdauer und Funkspruch-Tabelle (Zeit, Empfänger, Sender, Funkspruch;
+  Funkverkehre durch eine Leerzeile getrennt)
 - 🔍 **LLM-Protokoll:** temporäres `work/llm_trace.log` mit allen an das LLM gesendeten
   Prompts und den vollständigen Antworten (zur Nachvollziehbarkeit der Pipeline) —
   übersichtlich einsehbar auf der eigenen Seite **🧾 LLM-Protokoll** (Sidebar-Navigation)
@@ -226,7 +230,7 @@ ARCTA/
 ├── src/
 │   ├── main.py              # Streamlit-Zentrale & State-Management
 │   ├── version.py           # APP_VERSION (Sidebar, PDF-Fußzeile)
-│   ├── frontend/            # views.py (UI-Phasen), components.py (Widgets), trace_view.py (LLM-Protokoll-Seite), project_state.py (Projekt-Persistenz)
+│   ├── frontend/            # views.py (UI-Phasen), components.py (Widgets), trace_view.py (LLM-Protokoll-Seite), project_state.py (Projekt-Persistenz), progress.py (Fortschrittsanzeige)
 │   └── backend/             # audio_file, stt_client, llm_client, exporter, project_store, parties
 ├── tests/                   # pytest-Suite (Audio, Pipeline, Exporter)
 ├── docs/                    # architecture.md, requirements.md

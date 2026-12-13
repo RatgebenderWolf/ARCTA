@@ -200,6 +200,12 @@ class TestProjectEndToEnd:
         assert at.session_state["pipeline_step"] == "VALIDATION"
         assert at.text_input(key="field_operation_name").value == "Bereitstellung Hallstatt"
         at.text_input(key="field_operation_name").input("Bereitstellung Tank Hallstatt").run()
+        # KI-Vorschlag bleibt sichtbar und lässt sich wiederherstellen
+        assert at.session_state["session_metadata"]["operation_name_suggestion"] == \
+            "Bereitstellung Hallstatt"
+        at.button(key="op_name_use_suggestion").click().run()
+        assert at.text_input(key="field_operation_name").value == "Bereitstellung Hallstatt"
+        at.text_input(key="field_operation_name").input("Bereitstellung Tank Hallstatt").run()
         [done] = [b for b in at.button if b.label == "Protokoll validieren & abschließen"]
         done.click().run()
         assert at.session_state["pipeline_step"] == "EXPORTED"

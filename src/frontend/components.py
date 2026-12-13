@@ -74,6 +74,10 @@ def render_parties_editor(initial: list) -> list:
     return list(parties)
 
 
+def _use_operation_suggestion(suggestion: str):
+    st.session_state["field_operation_name"] = suggestion
+
+
 def render_metadata_form(meta: dict) -> tuple[str, str, list]:
     col1, col2 = st.columns(2)
 
@@ -88,13 +92,24 @@ def render_metadata_form(meta: dict) -> tuple[str, str, list]:
             key="field_date",
             **_initial("field_date", meta.get("date", "")),
         )
+    suggestion = (meta.get("operation_name_suggestion") or "").strip()
     with col2:
         op_val = st.text_input(
             "Einsatzbezeichnung",
             key="field_operation_name",
             **_initial("field_operation_name", meta.get("operation_name", "")),
-            help="Von der KI aus dem Funkverkehr vorgeschlagen — bitte prüfen und ggf. anpassen.",
+            placeholder=suggestion or "Einsatzbezeichnung eingeben",
+            help="Von der KI aus dem Funkverkehr vorgeschlagen — kann frei überschrieben werden.",
         )
+        if suggestion and op_val.strip() != suggestion:
+            c_hint, c_btn = st.columns([5, 2], vertical_alignment="center")
+            c_hint.caption(f"🤖 KI-Vorschlag: „{suggestion}“")
+            c_btn.button("↩️ Vorschlag übernehmen", key="op_name_use_suggestion",
+                         on_click=_use_operation_suggestion, args=(suggestion,))
+        elif suggestion:
+            st.caption("🤖 KI-Vorschlag — kann überschrieben werden.")
+        elif "operation_name_suggestion" in meta:  # ältere Projekte kennen den Key nicht
+            st.caption("Kein KI-Vorschlag verfügbar — bitte manuell eintragen.")
 
     parties_val = render_parties_editor(meta.get("parties", []))
 

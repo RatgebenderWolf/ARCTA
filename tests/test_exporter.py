@@ -360,6 +360,37 @@ class TestPdfLayout:
         assert sorted_parties(["Tank Leiben", "einsatzleitung", "Öblarn", "Lotse Nord", ""]) == \
             ["einsatzleitung", "Lotse Nord", "Öblarn", "Tank Leiben"]
 
+    def test_conversation_blocks(self):
+        from backend.exporter import conversation_blocks
+        a1, a2 = _tx(0, 1, "A", "B", "a1"), _tx(2, 3, "B", "A", "a2")
+        b1 = _tx(10, 11, "C", "D", "b1")
+        for tx, sid in ((a1, "s1"), (a2, "s1"), (b1, "s2")):
+            tx["session_id"] = sid
+        blocks = conversation_blocks([b1, a2, a1])
+        assert [[t["refined_text"] for t in b] for b in blocks] == [["a1", "a2"], ["b1"]]
+
+    def test_conversation_blocks_without_session_id(self):
+        from backend.exporter import conversation_blocks
+        assert len(conversation_blocks([_tx(0, 1, "A", "B", "x"), _tx(2, 3, "B", "A", "y")])) == 1
+        assert conversation_blocks([]) == []
+
+    def test_pdf_separates_conversations(self, tmp_path, monkeypatch):
+        import backend.exporter as ex
+        tables = []
+        orig = ex.Table
+
+        def spy(rows, *a, **kw):
+            tables.append(rows)
+            return orig(rows, *a, **kw)
+        monkeypatch.setattr(ex, "Table", spy)
+        txs = [_tx(0, 1, "A", "B", "a1"), _tx(2, 3, "B", "A", "a2"), _tx(10, 11, "C", "D", "b1")]
+        for tx, sid in zip(txs, ("s1", "s1", "s2")):
+            tx["session_id"] = sid
+        ex.export_pdf({"session_metadata": {}, "transmissions": txs}, str(tmp_path / "p.pdf"))
+        rows = tables[-1]  # Funkspruch-Tabelle
+        assert len(rows) == 1 + 3 + 1  # Kopf + 3 Funksprüche + 1 Leerzeile
+        assert rows[3] == ["", "", "", ""]
+
     def test_table_rows_order_and_columns(self):
         from backend.exporter import transmission_table_rows
         rows = transmission_table_rows([

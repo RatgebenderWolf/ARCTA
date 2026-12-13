@@ -904,7 +904,10 @@ def suggest_operation_name(transmissions: List[dict], user_context: str = "") ->
 
     _reset_cost_state()
     try:
-        response_text = _http_post(prompt, max_tokens=256, label="Einsatzbezeichnung")
+        # Volles Budget (max_tokens aus der Config): Reasoning-Modelle verbrauchen
+        # sonst das gesamte Budget mit „Denken" und liefern keinen Inhalt.
+        response_text = _http_post(prompt, max_tokens=_get_review_max_tokens(),
+                                   label="Einsatzbezeichnung")
     except RuntimeError as e:
         logger.warning("Operation name suggestion failed (HTTP): %s", e)
         return {"operation_name": "", "cost_usd": _review_cost()}

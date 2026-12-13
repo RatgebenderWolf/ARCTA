@@ -244,6 +244,24 @@ def transmission_table_rows(transmissions: list) -> List[Tuple[str, str, str, st
     return rows
 
 
+def conversation_blocks(transmissions: list) -> List[list]:
+    """Teilt die chronologisch sortierten Funksprüche in Funkverkehre (Blöcke).
+
+    Ein neuer Block beginnt, sobald sich die ``session_id`` gegenüber dem
+    vorherigen Funkspruch ändert. Funksprüche ohne ``session_id`` (Altbestand)
+    bilden zusammen mit ihren Nachbarn ohne ID einen Block.
+    """
+    blocks: List[list] = []
+    prev = object()
+    for tx in sorted(transmissions, key=lambda t: _tx_span(t)[0]):
+        sid = tx.get("session_id")
+        if not blocks or sid != prev:
+            blocks.append([])
+        blocks[-1].append(tx)
+        prev = sid
+    return blocks
+
+
 def export_pdf(session_data: dict, output_path: str) -> str:
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
 
@@ -306,24 +324,38 @@ def export_pdf(session_data: dict, output_path: str) -> str:
         header = [Paragraph(f"<b>{h}</b>", cell)
                   for h in ("Zeit", "Empfänger", "Sender", "Funkspruch")]
         rows = [header]
-        for ts_str, receiver, sender, text, priority in transmission_table_rows(transmissions):
-            ts_color = _PRIORITY_COLORS.get(priority)
-            ts_markup = (f'<font color="{ts_color}"><b>{ts_str}</b></font>' if ts_color else ts_str)
-            rows.append([
-                Paragraph(ts_markup, cell),
-                Paragraph(_escape(receiver), cell),
-                Paragraph(_escape(sender), cell),
-                Paragraph(_escape(text), cell),
-            ])
+        separators = []  # Zeilenindizes der Leerzeilen zwischen Funkverkehren
+        for bi, block in enumerate(conversation_blocks(transmissions)):
+            if bi:
+                separators.append(len(rows))
+                rows.append(["", "", "", ""])
+            for ts_str, receiver, sender, text, priority in transmission_table_rows(block):
+                ts_color = _PRIORITY_COLORS.get(priority)
+                ts_markup = (f'<font color="{ts_color}"><b>{ts_str}</b></font>' if ts_color else ts_str)
+                rows.append([
+                    Paragraph(ts_markup, cell),
+                    Paragraph(_escape(receiver), cell),
+                    Paragraph(_escape(sender), cell),
+                    Paragraph(_escape(text), cell),
+                ])
         tx_table = Table(rows, colWidths=[18 * mm, 36 * mm, 36 * mm, 90 * mm], repeatRows=1)
-        tx_table.setStyle(TableStyle([
+        table_style = [
             ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e0e0e0")),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f7f7f7")]),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("TOPPADDING", (0, 0), (-1, -1), 3),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ]))
+        ]
+        for r in separators:
+            # Leerzeile ohne Hintergrund und ohne senkrechte Linien
+            table_style += [
+                ("SPAN", (0, r), (-1, r)),
+                ("BACKGROUND", (0, r), (-1, r), colors.white),
+                ("LINEBEFORE", (0, r), (0, r), 1, colors.white),
+                ("LINEAFTER", (-1, r), (-1, r), 1, colors.white),
+            ]
+        tx_table.setStyle(TableStyle(table_style))
         elements.append(tx_table)
     else:
         elements.append(Paragraph("<i>Keine Funksprüche vorhanden.</i>", styles["normal"]))
