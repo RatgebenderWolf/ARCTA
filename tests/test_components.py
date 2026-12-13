@@ -62,9 +62,26 @@ class TestTransmissionTable:
         at = AppTest.from_function(_table_app, default_timeout=10)
         at.run()
         assert not at.exception
-        cols = list(at.dataframe[0].value.columns)
+        cols = list(at.table[0].value.columns)
         assert "Priorität" not in cols and "Tags" not in cols
         assert {"Sender", "Empfänger", "Typ"} <= set(cols)
+
+
+def _long_text_app():
+    from frontend.components import render_transmission_table
+    render_transmission_table([{
+        "timestamp_formatted": "00:00:01 - 00:00:20", "source_file": "a.wav",
+        "raw_text": "r " * 200, "refined_text": "Langer Funkspruch " * 30,
+        "entities": {"sender": "A", "receiver": "B"}, "message_type": "Meldung"}])
+
+
+class TestTransmissionTableWrap:
+    def test_long_text_shown_completely_as_static_table(self):
+        at = AppTest.from_function(_long_text_app, default_timeout=10)
+        at.run()
+        assert not at.exception
+        assert len(at.dataframe) == 0  # kein abschneidendes Grid mehr
+        assert at.table[0].value["LLM-verfeinert"][0] == "Langer Funkspruch " * 30
 
 
 class TestReconcileParties:

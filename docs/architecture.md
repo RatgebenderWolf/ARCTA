@@ -71,7 +71,8 @@ Online-Modus über OpenRouter aktiviert werden.
   `leftover_names()`); Sidebar-Button „🏠 Startseite" in `main.py`
   `reconcile_parties()` gleicht nach dem Self-Healing die Parteien-Liste an die
   Sender/Empfänger-Schreibweise der korrigierten Funksprüche an
-- **components.py:** Wiederverwendbare UI-Widgets (Transmission-Tabelle, Metadaten-Form
+- **components.py:** Wiederverwendbare UI-Widgets (Transmission-Tabelle als `st.table` mit
+  Zeilenumbruch langer Funksprüche, Metadaten-Form
   mit Parteien-Liste `render_parties_editor()`: ➖ entfernen / ➕ hinzufügen; KI-Vorschlag
   der Einsatzbezeichnung aus `session_metadata["operation_name_suggestion"]` mit
   „↩️ Vorschlag übernehmen")

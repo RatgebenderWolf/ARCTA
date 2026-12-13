@@ -58,6 +58,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **Unterbrochenes Self-Healing fortsetzen:** Der Stand wird nach jedem Verkehr
   gespeichert (`healing_pending`, auch über Refresh). Phase 2 zeigt dann
   „▶️ Self-Healing fortsetzen" bzw. „Abbrechen (Zwischenstand behalten)".
+- **Funkspruch-Tabelle (Phase 2/3) mit Zeilenumbruch:** Lange Funksprüche werden nicht
+  mehr abgeschnitten, sondern vollständig umgebrochen angezeigt (`st.table` statt
+  `st.dataframe`), damit der gesamte Text direkt geprüft werden kann.
 - **🏠 Startseite** in der Sidebar: zurück zum Upload (auch von der Seite
   „LLM-Protokoll"); ein offenes Projekt wird geschlossen und bleibt gespeichert.
 

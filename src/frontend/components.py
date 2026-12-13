@@ -28,7 +28,9 @@ def render_transmission_table(transmissions: list):
         })
 
     df = pd.DataFrame(rows)
-    st.dataframe(df, width="stretch", hide_index=True)
+    # st.table statt st.dataframe: lange Funksprüche werden umgebrochen statt abgeschnitten,
+    # damit der gesamte Text ohne Aufklappen geprüft werden kann.
+    st.table(df, hide_index=True, border="horizontal")
 
 
 PARTIES_KEY = "field_parties_list"
