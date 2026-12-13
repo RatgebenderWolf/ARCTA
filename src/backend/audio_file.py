@@ -117,9 +117,9 @@ def segment_audio(
     if silence_timeout_seconds is not None:
         vad_silence_ms = int(silence_timeout_seconds * 1000)
     else:
-        vad_silence_ms = int(cfg.get("audio_processing", {}).get("vad_silence_ms", 800))
+        vad_silence_ms = int(cfg.get("audio_processing", {}).get("vad_silence_ms", 1500))
 
-    min_speech_ms = int(cfg.get("audio_processing", {}).get("vad_min_speech_ms", 1500))
+    min_speech_ms = int(cfg.get("audio_processing", {}).get("vad_min_speech_ms", 300))
 
     try:
         import torch

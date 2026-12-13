@@ -38,6 +38,12 @@ audio_processing:
   target_channels: 1
   normalization_dbfs: -20.0
   vad_aggressiveness: 3
-  vad_silence_ms: 800           # min. Pause (ms) zwischen Funksprüchen für Silero-VAD
-  vad_min_speech_ms: 1500       # kürzere Segmente (Squelch-Bursts) werden verworfen
+  # Min. Pause (ms), ab der die Silero-VAD einen neuen Funkspruch beginnt. Sprechpausen
+  # INNERHALB eines Funkspruchs sind im Datensatz bis 1,5 s lang (p95 0,9 s), Pausen
+  # ZWISCHEN Funksprüchen >= 2,5 s. 800 ms zerteilte 13/84 Funksprüche, 1500 ms nur 1/84.
+  vad_silence_ms: 1500
+  # Kürzere Sprachinseln werden verworfen. 1500 ms verwarf echte Sprache (z. B.
+  # „Sperrbereich dreihundert Meter", 1,5 s); Squelch ohne Text wird ohnehin nach der
+  # STT als Rauschen markiert (< 3 Zeichen).
+  vad_min_speech_ms: 300
   radio_preprocessing: true     # Bandpass 300-3400 Hz + RMS-Normierung für Funkaufnahmen

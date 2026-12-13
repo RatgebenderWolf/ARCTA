@@ -228,3 +228,39 @@ class TestSuggestOperationName:
             result = suggest_operation_name(txs)
             assert m.call_count == 0
         assert result["operation_name"] == ""
+
+
+class TestPauseHints:
+    def test_render_conversation_shows_pause_before(self):
+        from backend.llm_client import _render_conversation, _render_raw_segments
+        txs = [_tx(10.0, 12.0, "a"), _tx(12.8, 14.0, "b"), _tx(17.5, 18.0, "c")]
+        conv = _render_conversation(txs).splitlines()
+        assert "Pause davor" not in conv[0]
+        assert "(Pause davor 0.8s)" in conv[1]
+        assert "(Pause davor 3.5s)" in conv[2]
+        assert "(Pause davor 0.8s)" in _render_raw_segments(txs).splitlines()[1]
+
+
+class TestReviewRetry:
+    def test_invalid_json_is_retried_once(self):
+        txs = [_tx(0, 2, "a", raw="florian melk von tank leiben kommen")]
+        item = {"clean_text": "Florian Melk von Tank Leiben, kommen.", "sender": "Tank Leiben",
+                "receiver": "Florian Melk", "message_type": "Meldung", "priority": "NORMAL",
+                "keywords": [], "start_time": 0.0, "end_time": 2.0}
+        broken = '{"transmissions": [{"clean_text": "x", "receiver": "A", // Kommentar\n}]}'
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, [{"json": {"response": broken}, "status_code": 200},
+                             {"json": {"response": json.dumps({"transmissions": [item]})},
+                              "status_code": 200}])
+            result = review_conversation(txs)
+            assert m.call_count == 2
+            assert "kein gültiges JSON" in m.request_history[1].json()["prompt"]
+        assert result["transmissions"][0]["receiver"] == "Florian Melk"
+
+    def test_gives_up_after_two_attempts(self):
+        txs = [_tx(0, 2, "a", raw="x kommen")]
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, json={"response": "kein json"}, status_code=200)
+            result = review_conversation(txs)
+            assert m.call_count == 2
+        assert result["transmissions"] is None

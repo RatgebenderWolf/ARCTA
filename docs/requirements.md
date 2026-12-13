@@ -395,6 +395,8 @@ audio_processing:
   target_channels: 1
   normalization_dbfs: -20.0
   vad_aggressiveness: 3
+  vad_silence_ms: 1500     # Pause ab der ein neuer Funkspruch beginnt (Datensatz: innen ≤ 1,5 s, zwischen ≥ 2,5 s)
+  vad_min_speech_ms: 300   # kürzere Sprachinseln verwerfen (1500 ms verwarf echte Sprache)
 ```
 
 **Hinweise:**

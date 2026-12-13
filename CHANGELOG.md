@@ -15,6 +15,23 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 ## [0.3.4] - 2026-12-13
 
 ### Behoben
+- **Ein Funkspruch wurde in mehrere zerlegt, Teile gingen verloren:** Die Silero-VAD
+  schnitt schon bei 800 ms Sprechpause (`vad_silence_ms`) und verwarf Sprachinseln unter
+  1500 ms als Squelch (`vad_min_speech_ms`). Beispiel LKW-Brand (dial): „Hier Florian
+  Melk, verstanden, Abblasen am Tank, Sperrbereich dreihundert Meter, Räumung der ersten
+  Häuser. Polizei und Rettungsdienst werden alarmiert — ende" wurde zu drei Funksprüchen
+  (der mittlere mit falschem Sender), „Sperrbereich dreihundert Meter" (1,5 s) fehlte
+  ganz. Messung über alle 84 Einzel-Funksprüche des Datensatzes: Pausen innerhalb eines
+  Funkspruchs ≤ 1,5 s (p95 0,9 s), zwischen Funksprüchen ≥ 2,5 s. Neue Defaults
+  **`vad_silence_ms: 1500`, `vad_min_speech_ms: 300`**: zerteilte Funksprüche 13/84 → 1/84,
+  verworfene Sprache 8,6 s → 0 s (Mikrofon; SDR 13 → 0 bzw. 3,6 s → 0 s).
+- **KI führt VAD-Bruchstücke zusammen:** Grenzprüfung und Veredelung sehen jetzt die
+  Pause vor jedem Eintrag („Pause davor 0.8s"); neue Regel im Review-Prompt: kurze Pause
+  ohne eigenen Rufaufbau = Fortsetzung desselben Sprechers → zusammenführen.
+- **Ganzer Funkverkehr blieb unbearbeitet (UNBEKANNT, Rohtext):** Schrieb die KI
+  ungültiges JSON (z. B. einen `//`-Kommentar mitten im Objekt), wurde der Verkehr sofort
+  verworfen. `review_conversation()` versucht es jetzt ein zweites Mal mit dem Hinweis auf
+  strikt gültiges JSON (`REVIEW_MAX_ATTEMPTS = 2`; gilt auch fürs Self-Healing).
 - **Self-Healing korrigierte die Funksprüche nicht:** „Protokoll neu synchronisieren"
   schickte jeden Funkspruch einzeln an die KI (z. B. 43 Calls à ~30 s). Jede Interaktion
   brach den langen Lauf ab — im Beispiel `lkwbrand_gefahrgut_leiben_B_dial_mic` wurde nur

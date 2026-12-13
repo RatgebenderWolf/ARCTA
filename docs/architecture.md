@@ -10,7 +10,10 @@ Online-Modus über OpenRouter aktiviert werden.
 
 ### Backend (`src/backend/`)
 - **audio_file.py:** Audio-Konvertierung (Mono, 16 kHz), Peak-Normalisierung (−20 dBFS),
-  Silero-VAD-Segmentierung (ONNX/CUDA) mit Energy-VAD-Fallback
+  Silero-VAD-Segmentierung (ONNX/CUDA) mit Energy-VAD-Fallback (`vad_silence_ms` 1500,
+  `vad_min_speech_ms` 300 — kalibriert am Funk-Datensatz, siehe CHANGELOG 0.3.4); die
+  LLM-Prompts erhalten je Segment die „Pause davor" (`llm_client._pause_before()`), damit
+  die KI VAD-Bruchstücke eines Funkspruchs zusammenführt
 - **stt_client.py:** REST-Client für STT — lokal (Whisper) oder online (OpenRouter);
   normalisiert beide Antworten auf das Verbose-Schema (segments/words), exponentieller
   Backoff-Retry

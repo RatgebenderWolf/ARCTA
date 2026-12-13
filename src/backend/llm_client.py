@@ -645,7 +645,7 @@ AUFGABE: Überprüfe den GESAMTEN Verkehr im Zusammenhang und korrigiere früher
 STRIKTE REGELN:
 1. KONSISTENZ: Vereinheitliche Rufzeichen, Sender/Empfänger und Schreibweisen über den gesamten Verkehr. Werden mehrere Parteien gleichzeitig angerufen, nenne im receiver ALLE, durch Komma getrennt (z.B. "Lastrohr, Pumpe Rohr, Tankrohr"). Übertrage später eindeutig erkannte Namen rückwirkend auf frühere "UNBEKANNT"-Einträge — aber nur, wenn der Kontext es klar hergibt.
 2. KORREKTUR: Dialekt/akustische Fehler -> fehlerfreies Hochdeutsch in BOS-Funksyntax. clean_text OHNE Korrektur-Markierungen und ohne Wort-Dopplungen. Funkrufzeichen als gesprochenen Namen behalten (nicht durch Fahrzeugtyp ersetzen).
-3. SEGMENTIERUNG: Du DARFST Funksprüche teilen (wenn mehrere Sender/Durchsagen in einem Eintrag stecken) oder zusammenführen (wenn ein Funkspruch fälschlich getrennt wurde). Bewahre die chronologische Reihenfolge.
+3. SEGMENTIERUNG: Du DARFST Funksprüche teilen (wenn mehrere Sender/Durchsagen in einem Eintrag stecken) oder zusammenführen (wenn ein Funkspruch fälschlich getrennt wurde). Bewahre die chronologische Reihenfolge. Die Einträge stammen aus einer automatischen Sprechpausen-Erkennung: Ein Eintrag mit kurzer Pause davor (unter ca. 2 s) OHNE eigenen Rufaufbau ("X von Y", "Hier X") ist fast immer die FORTSETZUNG desselben Sprechers (Sprechpause mitten im Funkspruch) — dann mit dem vorherigen Eintrag ZUSAMMENFÜHREN, Sender/Empfänger bleiben die des vorherigen. Ein Sprecherwechsel (Antwort) folgt typischerweise erst nach einer längeren Pause und beginnt mit "Hier ..." bzw. einem Rufaufbau.
 4. ZEITSTEMPEL: Gib für jeden resultierenden Funkspruch start_time und end_time (Sekunden als float) an, innerhalb des unten angegebenen VERKEHRS-ZEITBEREICHS. Beim Zusammenführen den Bereich umspannen, beim Teilen sinnvoll aufteilen.
 5. NICHTS ERFINDEN: Keine Inhalte, Namen oder Rufzeichen erfinden, die der Verkehr nicht hergibt.
 6. OUTPUT: Antworte AUSSCHLIESSLICH mit validem JSON dieser Form (keine Erklärungen, kein Markdown):
@@ -705,13 +705,22 @@ FUNKVERKEHR (chronologisch):
 {conversation}"""
 
 
+def _pause_before(transmissions: List[dict], i: int) -> str:
+    """Pause (Sekunden) zwischen Funkspruch i-1 und i als Prompt-Hinweis."""
+    if i == 0:
+        return ""
+    prev = (transmissions[i - 1].get("timestamp_relative") or {}).get("end", 0.0)
+    cur = (transmissions[i].get("timestamp_relative") or {}).get("start", 0.0)
+    return f" (Pause davor {max(0.0, float(cur) - float(prev)):.1f}s)"
+
+
 def _render_conversation(transmissions: List[dict]) -> str:
     lines = []
     for i, tx in enumerate(transmissions, 1):
         tr = tx.get("timestamp_relative") or {}
         ent = tx.get("entities") or {}
         lines.append(
-            f"[{i}] {tr.get('start', 0.0)}-{tr.get('end', 0.0)} | "
+            f"[{i}] {tr.get('start', 0.0)}-{tr.get('end', 0.0)}{_pause_before(transmissions, i - 1)} | "
             f"{ent.get('sender', 'UNBEKANNT')} -> {ent.get('receiver', 'UNBEKANNT')} | "
             f"RAW: \"{tx.get('raw_text', '')}\" | BISHER: \"{tx.get('refined_text', '')}\""
         )
@@ -754,6 +763,14 @@ def _valid_review_item(item: Any) -> bool:
     return isinstance(item, dict) and required.issubset(item.keys()) and bool((item.get("clean_text") or "").strip())
 
 
+REVIEW_MAX_ATTEMPTS = 2
+REVIEW_RETRY_HINT = (
+    "\n\nHINWEIS: Deine vorige Antwort war kein gültiges JSON. Antworte jetzt "
+    "AUSSCHLIESSLICH mit strikt gültigem JSON im geforderten Schema — keine Kommentare "
+    "(// oder /* */), keine Erklärungen, kein Markdown."
+)
+
+
 def review_conversation(transmissions: List[dict], user_context: str = "",
                         corrections: str = "", label: str = "Funkverkehr-Review") -> dict:
     """Prüft einen vollständigen Funkverkehr gesamthaft erneut.
@@ -788,18 +805,28 @@ def review_conversation(transmissions: List[dict], user_context: str = "",
     )
 
     _reset_cost_state()
-    try:
-        response_text = _http_post(task, max_tokens=_get_review_max_tokens(),
-                                   cache_prefix=cache_prefix, label=label)
-    except RuntimeError as e:
-        logger.warning("Conversation review failed (HTTP): %s", e)
-        return {"transmissions": None, "cost_usd": _review_cost(), "error": str(e)}
+    valid: list = []
+    response_text = ""
+    # Bis zu 2 Versuche: Modelle schreiben gelegentlich ungültiges JSON (z. B. „//“-
+    # Kommentare) — dann fiele sonst der ganze Verkehr auf den Rohtext zurück.
+    for attempt in range(1, REVIEW_MAX_ATTEMPTS + 1):
+        prompt = task if attempt == 1 else task + REVIEW_RETRY_HINT
+        try:
+            response_text = _http_post(
+                prompt, max_tokens=_get_review_max_tokens(), cache_prefix=cache_prefix,
+                label=label if attempt == 1 else f"{label} ({attempt}. Versuch)")
+        except RuntimeError as e:
+            logger.warning("Conversation review failed (HTTP): %s", e)
+            return {"transmissions": None, "cost_usd": _review_cost(), "error": str(e)}
 
-    parsed = _parse_llm_json(response_text)
-    items = parsed.get("transmissions") if isinstance(parsed, dict) else None
-    # Tolerant: gültige Einträge behalten, fehlerhafte einzeln verwerfen. Nur wenn
-    # KEIN Eintrag gültig ist, Originale beibehalten.
-    valid = [it for it in items if _valid_review_item(it)] if isinstance(items, list) else []
+        parsed = _parse_llm_json(response_text)
+        items = parsed.get("transmissions") if isinstance(parsed, dict) else None
+        # Tolerant: gültige Einträge behalten, fehlerhafte einzeln verwerfen. Nur wenn
+        # KEIN Eintrag gültig ist, neuer Versuch bzw. Originale beibehalten.
+        valid = [it for it in items if _valid_review_item(it)] if isinstance(items, list) else []
+        if valid:
+            break
+        logger.warning("Conversation review attempt %d returned no valid JSON.", attempt)
     if not valid:
         logger.warning("Conversation review returned no valid items; keeping originals. Raw: %s",
                        (response_text or "")[:300])
@@ -840,7 +867,7 @@ def _render_raw_segments(transmissions: List[dict]) -> str:
     for i, tx in enumerate(transmissions, 1):
         tr = tx.get("timestamp_relative") or {}
         lines.append(
-            f"[{i}] {tr.get('start', 0.0)}-{tr.get('end', 0.0)} | "
+            f"[{i}] {tr.get('start', 0.0)}-{tr.get('end', 0.0)}{_pause_before(transmissions, i - 1)} | "
             f"\"{tx.get('raw_text', '')}\""
         )
     return "\n".join(lines)
