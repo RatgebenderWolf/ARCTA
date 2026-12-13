@@ -47,7 +47,8 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
 
 - 🎙️ **Audio-Ingestion** für `.wav`, `.opus`, `.mp3` (Batch-Upload)
 - 🔊 **Vorverarbeitung:** Mono, 16 kHz, Peak-Normalisierung (−20 dBFS), Silero-VAD
-  (ONNX/CUDA) mit Energy-VAD-Fallback
+  (ONNX/CUDA) mit Energy-VAD-Fallback — am Funk-Datensatz kalibriert (neuer Funkspruch
+  erst ab 1,5 s Pause, damit Sprechpausen einen Funkspruch nicht zerteilen)
 - 📝 **Speech-to-Text** via lokaler Whisper-REST-Instanz oder OpenRouter (online)
 - 🧩 **Funkverkehr-Abgrenzung:** heuristische Vorgruppierung (Timing + ENDE im Rohtext)
   und anschließende **LLM-Grenzprüfung** (verifiziert die Trennung der Gespräche)
@@ -64,6 +65,9 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
   Namen gelten als Fehlerkennung; mit Fortschrittsanzeige, unterbrochen → fortsetzbar);
   Einsatzbezeichnung mit KI-Vorschlag vorbelegt (überschreibbar, „↩️ Vorschlag übernehmen"
   stellt ihn wieder her), beteiligte Parteien als Liste (➕/➖)
+- 📋 **Funkspruch-Tabelle:** scrollbarer Ausschnitt, lange Funksprüche umgebrochen,
+  Spaltenbreiten per Maus änderbar; darunter die Zuordnung Nr. → Audiodatei
+- 🏠 **Startseite-Button** in der Sidebar (zurück zum Upload, Projekt bleibt gespeichert)
 - 📶 **Fortschrittsanzeige:** Schrittleiste und Ladebalken über die gesamte Verarbeitung
   (Transkription → Funkverkehr-Grenzen → Veredelung → Einsatzbezeichnung) mit Laufzeit
 - 💾 **Gespeicherte Projekte:** Bearbeitungsstand wird automatisch gespeichert und übersteht
@@ -157,7 +161,9 @@ Für den Online-Modus zusätzlich `OPENROUTER_API_KEY` in `.env` setzen und in
 ## Konfiguration
 
 - **`config/config.yaml`** — Modellnamen, Timeouts, REST-Endpoints, Modus (local/online),
-  Audio-Parameter, `session_timeout_seconds`
+  Audio-Parameter (u. a. `vad_silence_ms` 1500 = Pause, ab der ein neuer Funkspruch
+  beginnt; `vad_min_speech_ms` 300 = kürzere Sprachinseln werden verworfen),
+  `session_timeout_seconds`
 - **`config/ontology/`** — Single Source of Truth, aufgeteilt in `regeln.yaml`
   (Funkregeln, Schlüsselwörter, Buchstabieralphabet), `funkbegriffe.yaml`
   (Fahrzeug-/Funktions-Rufzeichen, Dialekt-Synonyme) und `lokal.yaml`
@@ -178,7 +184,9 @@ Sidebar-Auswahl → `.env` → `config.yaml`.
 
 1. **Upload:** Audiodateien hochladen und optionalen Einsatzkontext eingeben.
 2. **Verarbeitung:** Pipeline starten (Konvertierung → STT → Segmentierung → LLM).
-3. **Validierung:** Timeline prüfen, `refined_text`/Sender/Empfänger korrigieren;
+3. **Validierung:** Timeline prüfen (Tabelle „Erkannte Funksprüche": scrollen,
+   Spaltenbreite am Spaltenrand ziehen, Zelle anklicken zeigt den vollen Text),
+   `refined_text`/Sender/Empfänger korrigieren;
    in „Metadaten bearbeiten“ den KI-Vorschlag der Einsatzbezeichnung prüfen und die
    beteiligten Parteien per ➖ entfernen bzw. per ➕ ergänzen; bei kritischen
    Änderungen „Protokoll neu synchronisieren" (Self-Healing-Loop). Falsch erkannte
