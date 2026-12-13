@@ -7,6 +7,7 @@ import pandas as pd
 
 
 # Streamlit-Datagrid bricht Text erst ab einer Zeilenhöhe > 4rem (64 px) um.
+TABLE_CONTAINER_KEY = "tx_table"
 TABLE_HEIGHT_PX = 520          # sichtbarer Ausschnitt, darin wird gescrollt
 ROW_HEIGHT_MIN_PX = 70
 ROW_HEIGHT_MAX_PX = 150
@@ -64,6 +65,18 @@ def render_transmission_table(transmissions: list):
     texts = list(df["STT-Rohdaten"]) + list(df["LLM-verfeinert"])
     # Scrollbarer Ausschnitt, Spaltenbreite per Maus ziehbar; Text wird umgebrochen
     # (row_height > 64 px). Sehr lange Sprüche: Zelle anklicken zeigt den ganzen Text.
+    # Manuelles Vergrößern (Griff unten rechts) sperren: die Tabelle ließ sich sonst über
+    # nachfolgende Elemente ziehen. Streamlit bietet dafür keinen Parameter — der Griff ist
+    # ein absolut positioniertes <div> mit Inline-Style „cursor: se-resize".
+    st.html(f"<style>.st-key-{TABLE_CONTAINER_KEY} [data-testid='stDataFrameResizable'] "
+            "div[style*='se-resize'] {display: none !important;}</style>")
+    with st.container(key=TABLE_CONTAINER_KEY):
+        _render_grid(df, texts)
+    st.caption("🎧 Audiodateien: " + _format_ranges(source_file_ranges(transmissions))
+               + " — Spaltenbreite per Maus am Spaltenrand ändern; Zelle anklicken zeigt den vollen Text.")
+
+
+def _render_grid(df, texts):
     st.dataframe(
         df, hide_index=True, width="stretch",
         height=min(TABLE_HEIGHT_PX, 38 + len(df) * table_row_height(texts)),
@@ -78,8 +91,6 @@ def render_transmission_table(transmissions: list):
             "Typ": st.column_config.TextColumn(width=80),
         },
     )
-    st.caption("🎧 Audiodateien: " + _format_ranges(source_file_ranges(transmissions))
-               + " — Spaltenbreite per Maus am Spaltenrand ändern; Zelle anklicken zeigt den vollen Text.")
 
 
 PARTIES_KEY = "field_parties_list"

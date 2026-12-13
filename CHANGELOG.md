@@ -65,6 +65,8 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Spalte „Quelldatei" entfernt — unter der Tabelle steht stattdessen, welche Nummern zu
   welcher Audiodatei gehören (z. B. „Nr. 1–7: a.wav · Nr. 8–15: b.wav",
   `components.source_file_ranges()`).
+  Der Vergrößern-Griff unten rechts ist gesperrt (per CSS im Container `tx_table`),
+  weil die Tabelle sich sonst über nachfolgende Elemente ziehen ließ.
 - **🏠 Startseite** in der Sidebar: zurück zum Upload (auch von der Seite
   „LLM-Protokoll"); ein offenes Projekt wird geschlossen und bleibt gespeichert.
 
