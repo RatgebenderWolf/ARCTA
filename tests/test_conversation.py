@@ -161,6 +161,34 @@ class TestSegmentConversations:
         assert len(result["groups"][0]) == 1
 
 
+class TestHealingCorrections:
+    def test_build_corrections_lists_removed_names(self):
+        from backend.llm_client import build_healing_corrections
+        text = build_healing_corrections(
+            "LKW-Brand B3", ["Florian Melk", "Tank Leiben"], "2026-12-13",
+            {"Florian Mank": "Florian Melk", "Mück": None})
+        assert "LKW-Brand B3" in text and "2026-12-13" in text
+        assert "Florian Melk; Tank Leiben" in text
+        assert '"Florian Mank" → vermutlich "Florian Melk"' in text
+        assert '  - "Mück"\n' in text
+
+    def test_corrections_go_into_review_prompt(self):
+        txs = [_tx(0, 2, "Florian Mank von Tank Leiben, kommen.", raw="florian mank von tank leiben kommen")]
+        item = {"clean_text": "Florian Melk von Tank Leiben, kommen.", "sender": "Tank Leiben",
+                "receiver": "Florian Melk", "message_type": "Meldung", "priority": "NORMAL",
+                "keywords": [], "start_time": 0.0, "end_time": 2.0}
+        with req_mock_lib.Mocker() as m:
+            m.post(LLM_URL, json={"response": json.dumps({"transmissions": [item]})}, status_code=200)
+            plain = review_conversation(txs, "ctx")
+            plain_prompt = m.request_history[0].json()["prompt"]
+            healed = review_conversation(txs, "ctx", corrections='- "Florian Mank" → vermutlich "Florian Melk"')
+            heal_prompt = m.request_history[1].json()["prompt"]
+        assert "VERBINDLICHE KORREKTUREN" not in plain_prompt
+        assert "VERBINDLICHE KORREKTUREN" in heal_prompt and "Florian Mank" in heal_prompt
+        assert healed["transmissions"][0]["receiver"] == "Florian Melk"
+        assert plain["transmissions"]
+
+
 class TestSuggestOperationName:
     def test_returns_normalized_name(self):
         txs = [_tx(0, 2, "Florian Melk von Tank Leiben, Brand Wohnhaus, kommen.")]

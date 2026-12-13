@@ -16,26 +16,29 @@ STAGES = [
     ("review", "Veredelung (LLM)", 0.40),
     ("name", "Einsatzbezeichnung", 0.05),
 ]
-_KEYS = [k for k, _, _ in STAGES]
+# Self-Healing („Protokoll neu synchronisieren"): ein Schritt, Fortschritt je Funkverkehr
+HEALING_STAGES = [
+    ("heal", "Self-Healing", 1.0),
+]
 
 
-def _stage_start(stage: str) -> float:
+def _stage_start(stage: str, stages=STAGES) -> float:
     start = 0.0
-    for key, _, weight in STAGES:
+    for key, _, weight in stages:
         if key == stage:
             return start
         start += weight
     raise KeyError(stage)
 
 
-def _stage_weight(stage: str) -> float:
-    return next(w for k, _, w in STAGES if k == stage)
+def _stage_weight(stage: str, stages=STAGES) -> float:
+    return next(w for k, _, w in stages if k == stage)
 
 
-def overall_fraction(stage: str, part: float = 0.0) -> float:
+def overall_fraction(stage: str, part: float = 0.0, stages=STAGES) -> float:
     """Gesamtfortschritt 0..1, wenn ``stage`` zu ``part`` (0..1) erledigt ist."""
     part = min(max(float(part), 0.0), 1.0)
-    return min(_stage_start(stage) + _stage_weight(stage) * part, 1.0)
+    return min(_stage_start(stage, stages) + _stage_weight(stage, stages) * part, 1.0)
 
 
 def stt_part(file_index: int, total_files: int, done_chunks: int, n_chunks: int,
@@ -51,11 +54,12 @@ def stt_part(file_index: int, total_files: int, done_chunks: int, n_chunks: int,
     return (file_index + min(within, 1.0)) / total_files
 
 
-def stage_line(current: str | None) -> str:
+def stage_line(current: str | None, stages=STAGES) -> str:
     """Markdown-Schrittleiste; ``current=None`` heißt: alles erledigt."""
-    idx = len(_KEYS) if current is None else _KEYS.index(current)
+    keys = [k for k, _, _ in stages]
+    idx = len(keys) if current is None else keys.index(current)
     parts = []
-    for i, (_, label, _) in enumerate(STAGES):
+    for i, (_, label, _) in enumerate(stages):
         if i < idx:
             parts.append(f"✅ {label}")
         elif i == idx:
@@ -73,24 +77,29 @@ def _fmt_elapsed(seconds: float) -> str:
 class PipelineProgress:
     """Rendert Schrittleiste + Ladebalken und aktualisiert sie in place."""
 
-    def __init__(self):
+    def __init__(self, stages=STAGES, start_text: str = "Verarbeitung gestartet…"):
+        self._stages = stages
+        self._keys = [k for k, _, _ in stages]
         self._t0 = time.perf_counter()
-        self._steps = st.empty()
-        self._bar = st.progress(0.0, text="Verarbeitung gestartet…")
+        # Schrittleiste nur bei mehreren Schritten
+        self._steps = st.empty() if len(stages) > 1 else None
+        self._bar = st.progress(0.0, text=start_text)
 
     def update(self, stage: str, part: float, detail: str = ""):
-        frac = overall_fraction(stage, part)
-        n = _KEYS.index(stage) + 1
-        label = STAGES[n - 1][1]
-        text = f"Schritt {n}/{len(STAGES)} · {label}"
+        frac = overall_fraction(stage, part, self._stages)
+        n = self._keys.index(stage) + 1
+        label = self._stages[n - 1][1]
+        text = (f"Schritt {n}/{len(self._stages)} · {label}" if self._steps is not None else label)
         if detail:
             text += f": {detail}"
         text += f" — {frac:.0%} · ⏱️ {_fmt_elapsed(time.perf_counter() - self._t0)}"
-        self._steps.markdown(stage_line(stage))
+        if self._steps is not None:
+            self._steps.markdown(stage_line(stage, self._stages))
         self._bar.progress(frac, text=text)
 
-    def finish(self):
-        self._steps.markdown(stage_line(None))
+    def finish(self, text: str = "Verarbeitung abgeschlossen"):
+        if self._steps is not None:
+            self._steps.markdown(stage_line(None, self._stages))
         self._bar.progress(
-            1.0, text=f"Verarbeitung abgeschlossen — ⏱️ {_fmt_elapsed(time.perf_counter() - self._t0)}"
+            1.0, text=f"{text} — ⏱️ {_fmt_elapsed(time.perf_counter() - self._t0)}"
         )

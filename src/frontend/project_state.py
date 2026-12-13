@@ -29,6 +29,7 @@ PERSIST_KEYS = (
     "field_date",
     "field_operation_name",
     "field_parties_list",
+    "healing_pending",  # unterbrochenes Self-Healing → nach Refresh fortsetzbar
 )
 _SNAPSHOT_KEY = "_project_snapshot"
 

@@ -19,7 +19,9 @@ Online-Modus über OpenRouter aktiviert werden.
   `UNBEKANNT`-Fallback, Regex-Segmentierung (`split_by_keywords()`),
   LLM-Grenzprüfung der Funkverkehre (`segment_conversations()`) und gesamthafte
   Veredelung je Verkehr (`review_conversation()`); `refine_transcription()` (per-Segment)
-  bleibt für Unit-Tests/Self-Healing erhalten, ist aber nicht mehr im Haupt-Pfad.
+  bleibt für Unit-Tests erhalten, ist aber nicht mehr im Haupt-Pfad. Das Self-Healing
+  nutzt ebenfalls `review_conversation(..., corrections=...)` mit dem Korrekturblock aus
+  `build_healing_corrections()` (Teil des cachebaren Prefix).
   Jeder HTTP-Call läuft über `_traced_post()` und wird mit Prompt, Parametern und
   Antwort in `work/llm_trace.log` (`LLM_TRACE_PATH`) protokolliert; `_http_post(label=…)`
   benennt den Pipeline-Schritt. `reset_llm_trace()` löscht die Datei (aufgerufen von
@@ -61,6 +63,9 @@ Online-Modus über OpenRouter aktiviert werden.
 - **views.py:** UI-Phasen (Ingestion inkl. Liste gespeicherter Projekte, Validation inkl.
   Self-Healing, Export inkl. „Zurück zur Validierung"/„Projekt beenden");
   `render_project_sidebar()` (Projekt schließen/beenden);
+  Self-Healing je Funkverkehr (`_start_self_healing()` → `_run_self_healing()`,
+  Zwischenstand in `healing_pending`, fortsetzbar; `removed_party_names()`,
+  `leftover_names()`); Sidebar-Button „🏠 Startseite" in `main.py`
   `reconcile_parties()` gleicht nach dem Self-Healing die Parteien-Liste an die
   Sender/Empfänger-Schreibweise der korrigierten Funksprüche an
 - **components.py:** Wiederverwendbare UI-Widgets (Transmission-Tabelle, Metadaten-Form

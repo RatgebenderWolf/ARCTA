@@ -59,7 +59,9 @@ normiertes, hochdeutsches Einsatzprotokoll (JSON + PDF).
 - ⚙️ **Sitzungs-Einstellungen:** Sidebar-Panel zum Umschalten von Modus (local/online)
   und Online-Modell je Service (STT/LLM) aus fixer Auswahlliste — gilt nur für die
   laufende Sitzung, wird nicht gespeichert
-- 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing;
+- 👤 **Human-in-the-Loop:** editierbare Timeline mit Self-Healing-Reprocessing (die KI
+  prüft alle Funkverkehre erneut mit den Korrekturen; aus der Parteien-Liste entfernte
+  Namen gelten als Fehlerkennung; mit Fortschrittsanzeige, unterbrochen → fortsetzbar);
   Einsatzbezeichnung mit KI-Vorschlag vorbelegt (überschreibbar, „↩️ Vorschlag übernehmen"
   stellt ihn wieder her), beteiligte Parteien als Liste (➕/➖)
 - 📶 **Fortschrittsanzeige:** Schrittleiste und Ladebalken über die gesamte Verarbeitung
@@ -179,7 +181,10 @@ Sidebar-Auswahl → `.env` → `config.yaml`.
 3. **Validierung:** Timeline prüfen, `refined_text`/Sender/Empfänger korrigieren;
    in „Metadaten bearbeiten“ den KI-Vorschlag der Einsatzbezeichnung prüfen und die
    beteiligten Parteien per ➖ entfernen bzw. per ➕ ergänzen; bei kritischen
-   Änderungen „Protokoll neu synchronisieren" (Self-Healing-Loop).
+   Änderungen „Protokoll neu synchronisieren" (Self-Healing-Loop). Falsch erkannte
+   Parteien (z. B. „Florian Mank") einfach per ➖ entfernen — die KI ersetzt sie dann in
+   allen Funksprüchen durch die passende Partei. Während des Laufs nicht klicken; wird
+   er doch unterbrochen, lässt er sich mit „▶️ Self-Healing fortsetzen" weiterführen.
 4. **Export:** `output.json` und `protokoll.pdf` herunterladen; optional pro Audiodatei
    ein Evaluierungs-JSON. Nach erfolgreichem Export werden temporäre Audiodateien in
    `work/` automatisch und unwiderruflich gelöscht. Mit „⬅️ Zurück zur Validierung"
@@ -191,7 +196,7 @@ Sidebar-Auswahl → `.env` → `config.yaml`.
 Nach der Verarbeitung wird der Stand automatisch als **Projekt** unter
 `work/projects/<id>.json` gespeichert und bei jeder Änderung aktualisiert. Die
 Projekt-ID steht in der URL (`?projekt=<id>`) — ein versehentlicher Browser-Refresh
-oder ein Neustart der App verliert also nichts. „Projekt schließen" in der Sidebar
+oder ein Neustart der App verliert also nichts. „🏠 Startseite" bzw. „Projekt schließen" in der Sidebar
 führt zurück zum Upload, das Projekt bleibt in der Liste **📁 Gespeicherte Projekte**
 und kann dort fortgesetzt oder gelöscht werden. Gelöscht wird erst beim Beenden.
 Hinweis: Während die Verarbeitung (STT/LLM) noch läuft, existiert noch kein Projekt —

@@ -81,15 +81,22 @@ def mocked_backends(monkeypatch):
     monkeypatch.setattr(lc, "segment_conversations",
                         lambda content, ctx: {"groups": [content]})
 
-    def review(group, ctx):
+    healing_calls = []
+
+    def review(group, ctx, corrections="", label="Funkverkehr-Review"):
+        # Self-Healing: die KI setzt die Korrektur um, schreibt „Lotze" aber als „Lotse".
+        fix = ((lambda s: s.replace("Loze", "Lotse").replace("Lotze", "Lotse"))  # noqa: E731
+               if corrections else (lambda s: s))
+        if corrections:
+            healing_calls.append(corrections)
         return {"transmissions": [
-            {"clean_text": "Einsatzleitung von Loze Nord. Meldung: Tank Hallstatt bereit, kommen.",
-             "sender": "Loze Nord", "receiver": "Einsatzleitung", "message_type": "Meldung",
+            {"clean_text": fix("Einsatzleitung von Loze Nord. Meldung: Tank Hallstatt bereit, kommen."),
+             "sender": fix("Loze Nord"), "receiver": "Einsatzleitung", "message_type": "Meldung",
              "priority": "NORMAL", "keywords": ["KOMMEN"],
              "start_time": group[0]["timestamp_relative"]["start"],
              "end_time": group[0]["timestamp_relative"]["end"]},
             {"clean_text": "Hier Einsatzleitung, verstanden. Ende.",
-             "sender": "Einsatzleitung", "receiver": "Loze Nord", "message_type": "Antwort",
+             "sender": "Einsatzleitung", "receiver": fix("Loze Nord"), "message_type": "Antwort",
              "priority": "NORMAL", "keywords": ["ENDE"],
              "start_time": group[-1]["timestamp_relative"]["start"],
              "end_time": group[-1]["timestamp_relative"]["end"]},
@@ -97,15 +104,7 @@ def mocked_backends(monkeypatch):
     monkeypatch.setattr(lc, "review_conversation", review)
     monkeypatch.setattr(lc, "suggest_operation_name",
                         lambda txs, ctx: {"operation_name": "Bereitstellung Hallstatt"})
-
-    # Self-Healing: die KI schreibt die Benutzereingabe „Lotze" als „Lotse".
-    def correct(raw_text, refined_text, corrections):
-        fix = lambda s: s.replace("Loze", "Lotse").replace("Lotze", "Lotse")  # noqa: E731
-        sender, receiver = (("Lotse Nord", "Einsatzleitung") if "von" in refined_text
-                            else ("Einsatzleitung", "Lotse Nord"))
-        return {"clean_text": fix(refined_text), "sender": sender, "receiver": receiver,
-                "message_type": "Meldung", "priority": "NORMAL", "keywords": []}
-    monkeypatch.setattr(lc, "correct_transmission", correct)
+    return healing_calls
 
 
 def _app(project_id=None):
@@ -177,9 +176,17 @@ class TestProjectEndToEnd:
         assert at.session_state["field_parties_list"] == ["Einsatzleitung", "Lotse Nord"]
         senders = {tx["entities"]["sender"] for tx in at.session_state["transmissions_data"]}
         assert senders == {"Lotse Nord", "Einsatzleitung"}
+        # Der Verkehr wurde gesamthaft mit den Korrekturen an die KI geschickt —
+        # inkl. des entfernten (falschen) Namens und der vermuteten richtigen Partei.
+        [corr] = mocked_backends
+        assert '"Loze Nord" → vermutlich "Lotze Nord"' in corr
+        assert "Lotze Nord" in corr and "FALSCH" in corr
+        assert not any("Loze" in tx["refined_text"] for tx in at.session_state["transmissions_data"])
+        assert any("Self-Healing abgeschlossen: 1/1" in s.value for s in at.success)
+        assert "healing_pending" not in at.session_state
 
-        [done] = [b for b in at.button if b.label == "Protokoll validieren & abschließen"]
-        done.click().run()
+        at.run()  # AppTest behält nach st.rerun veraltete Elemente — frischer Lauf
+        at.button(key="validate_done").click().run()
         assert at.session_state["pipeline_step"] == "EXPORTED"
         assert at.session_state["session_metadata"]["parties"] == ["Einsatzleitung", "Lotse Nord"]
 
@@ -252,7 +259,7 @@ class TestMultiReceiverEndToEnd:
     def test_multi_receiver_not_a_party_entry(self, mocked_backends, monkeypatch):
         import backend.llm_client as lc
 
-        def review(group, ctx):
+        def review(group, ctx, **kw):
             ts = group[0]["timestamp_relative"]
             return {"transmissions": [
                 {"clean_text": "Lastrohr, Pumpe Rohr und Tankrohr von Einsatzleitung, kommen.",
@@ -275,3 +282,33 @@ class TestMultiReceiverEndToEnd:
         # Tabelle in der UI zeigt den Mehrfach-Empfänger vollständig
         df = at.dataframe[0].value
         assert "Lastrohr, Pumpe Rohr und Tankrohr" in list(df["Empfänger"])
+
+
+class TestSelfHealingResumeAndHome:
+    def test_interrupted_healing_can_be_resumed(self, mocked_backends, projects_dir):
+        at = _process(_app())
+        pid = _pid(at)
+        sid = at.session_state["transmissions_data"][0]["session_id"]
+        # Simuliert einen unterbrochenen Lauf (z. B. Klick während der KI-Prüfung) + Refresh
+        at.session_state["healing_pending"] = {
+            "corrections": "- Gültige beteiligte Parteien: Einsatzleitung; Lotse Nord",
+            "removed": ["Loze Nord"], "parties": ["Einsatzleitung", "Lotse Nord"],
+            "remaining": [sid], "total": 1, "failed": 0}
+        at.run()
+        at = _app(pid)
+        at.run()
+        assert any("unterbrochen (0/1" in w.value for w in at.warning)
+        at.button(key="healing_resume").click().run()
+        assert not at.exception, at.exception
+        assert "healing_pending" not in at.session_state
+        assert {tx["entities"]["sender"] for tx in at.session_state["transmissions_data"]} == \
+            {"Lotse Nord", "Einsatzleitung"}
+
+    def test_home_button_closes_project(self, mocked_backends, projects_dir):
+        at = _process(_app())
+        pid = _pid(at)
+        at.button(key="nav_home").click().run()
+        assert not at.exception, at.exception
+        assert at.session_state["pipeline_step"] == "UPLOAD"
+        assert "projekt" not in at.query_params
+        assert (projects_dir / f"{pid}.json").exists()  # bleibt gespeichert

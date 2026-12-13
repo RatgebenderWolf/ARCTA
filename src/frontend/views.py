@@ -585,6 +585,8 @@ def _render_validation():
             st.rerun()
         return
 
+    _render_healing_notice()
+
     st.subheader("Erkannte Funksprüche")
     render_transmission_table(transmissions)
 
@@ -594,30 +596,30 @@ def _render_validation():
     meta = st.session_state.get("session_metadata", {})
     date_val, op_val, parties_val = render_metadata_form(meta)
 
-    meta_changed = (
-        date_val != meta.get("date", "")
-        or op_val != meta.get("operation_name", "")
-        or parties_val != meta.get("parties", [])
-    )
-
     col1, col2 = st.columns(2)
 
-    with col1:
-        if st.button("Protokoll neu synchronisieren", disabled=not meta_changed, type="secondary"):
-            # Update metadata first
-            st.session_state.session_metadata["date"] = date_val
-            st.session_state.session_metadata["operation_name"] = op_val
-            st.session_state.session_metadata["parties"] = list(parties_val)
-            _perform_self_healing(op_val, parties_val, date_val)
+    # Immer aktiv: auch ohne neue Änderung (z. B. nach einem unterbrochenen Lauf) kann
+    # das gesamte Protokoll erneut mit den aktuellen Angaben geprüft werden.
+    heal_clicked = col1.button(
+        "Protokoll neu synchronisieren", type="secondary",
+        help="Self-Healing: Die KI prüft ALLE Funkverkehre erneut mit Ihren Angaben "
+             "(Einsatzbezeichnung, Datum, Parteien). Aus der Liste entfernte Namen gelten "
+             "als Fehlerkennung und werden im Protokoll ersetzt.")
 
     with col2:
-        if st.button("Protokoll validieren & abschließen", type="primary"):
+        if st.button("Protokoll validieren & abschließen", type="primary", key="validate_done"):
             st.session_state.session_metadata["date"] = date_val
             st.session_state.session_metadata["operation_name"] = op_val
             st.session_state.session_metadata["parties"] = list(parties_val)
             st.session_state.session_metadata["total_transmissions"] = len(transmissions)
             st.session_state.pipeline_step = "EXPORTED"
             st.rerun()
+
+    if heal_clicked:  # Lauf in voller Breite unter den Buttons rendern
+        st.session_state.session_metadata["date"] = date_val
+        st.session_state.session_metadata["operation_name"] = op_val
+        st.session_state.session_metadata["parties"] = list(parties_val)
+        _start_self_healing(op_val, parties_val, date_val)
 
 
 PARTY_MATCH_THRESHOLD = 0.75
@@ -661,46 +663,182 @@ def reconcile_parties(parties: list, transmissions: list) -> list:
     return result
 
 
-def _perform_self_healing(op_val: str, parties_val: list, date_val: str):
-    from backend.llm_client import correct_transmission
+HEALING_KEY = "healing_pending"      # offener/unterbrochener Self-Healing-Lauf (persistiert)
+HEALING_NOTICE_KEY = "_healing_notice"  # Ergebnis-Meldung nach dem Rerun (transient)
+REMOVED_HINT_THRESHOLD = 0.6
 
-    corrections = (
-        f"Einsatzname: {op_val}\n"
-        f"Beteiligte Parteien: {', '.join(parties_val)}\n"
-        f"Datum: {date_val}"
-    )
+
+def removed_party_names(parties: list, transmissions: list) -> dict:
+    """Sender/Empfänger im Protokoll, die der Benutzer aus der Parteien-Liste entfernt hat.
+
+    Rückgabe ``{name: vermutlich gemeinte Partei | None}`` — die Namen gelten beim
+    Self-Healing als Fehlerkennungen. Sammelrufe („Alle") zählen nicht.
+    """
+    from backend.llm_client import COLLECTIVE_CALLS
+
+    valid = unique_parties(parties)
+    keys = {p.casefold() for p in valid}
+    removed = {}
+    for ent in _transmission_entities(transmissions):
+        if ent.casefold() in keys or ent.casefold() in COLLECTIVE_CALLS:
+            continue
+        best, best_ratio = None, 0.0
+        for p in valid:
+            ratio = SequenceMatcher(None, ent.casefold(), p.casefold()).ratio()
+            if ratio > best_ratio:
+                best, best_ratio = p, ratio
+        removed[ent] = best if best_ratio >= REMOVED_HINT_THRESHOLD else None
+    return removed
+
+
+def leftover_names(names: list, transmissions: list, parties: list = ()) -> list:
+    """Welche der (falschen) Namen kommen nach dem Self-Healing noch im Protokoll vor?
+
+    Vorkommen innerhalb einer gültigen Partei zählen nicht („Florian" in „Florian Melk").
+    """
+    import re
+
+    valid = sorted(unique_parties(list(parties)), key=len, reverse=True)
+    valid_pat = (re.compile("|".join(re.escape(p) for p in valid), re.IGNORECASE)
+                 if valid else None)
+
+    def _strip(text: str) -> str:
+        return valid_pat.sub(" ", text or "") if valid_pat else (text or "")
+
+    left = []
+    for name in names:
+        pat = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+        for tx in transmissions:
+            ent = tx.get("entities") or {}
+            if any(pat.search(_strip(v)) for v in
+                   (ent.get("sender"), ent.get("receiver"), tx.get("refined_text"))):
+                left.append(name)
+                break
+    return left
+
+
+def _start_self_healing(op_val: str, parties_val: list, date_val: str):
+    """„Protokoll neu synchronisieren": ALLE Funkverkehre werden mit den Korrekturen des
+    Benutzers erneut gesamthaft von der KI geprüft (ein Call je Funkverkehr)."""
+    from backend.exporter import conversation_blocks
+    from backend.llm_client import build_healing_corrections
+
     transmissions = st.session_state.get("transmissions_data", [])
-    updated = []
-    bar = st.progress(0, text="Self-Healing läuft...")
+    removed = removed_party_names(parties_val, transmissions)
+    session_ids = []
+    for block in conversation_blocks(transmissions):
+        sid = block[0].get("session_id")
+        if not sid or sid in session_ids:  # Altbestand ohne/mit doppelter ID adressierbar machen
+            sid = str(uuid.uuid4())
+            for tx in block:
+                tx["session_id"] = sid
+        session_ids.append(sid)
+    st.session_state[HEALING_KEY] = {
+        "corrections": build_healing_corrections(op_val, list(parties_val), date_val, removed),
+        "removed": list(removed),
+        "parties": list(parties_val),
+        "remaining": session_ids,
+        "total": len(session_ids),
+        "failed": 0,
+    }
+    _run_self_healing()
 
-    for i, tx in enumerate(transmissions):
-        try:
-            result = correct_transmission(
-                raw_text=tx["raw_text"],
-                refined_text=tx["refined_text"],
-                corrections=corrections,
-            )
-            tx["refined_text"] = result.get("clean_text", tx["refined_text"])
-            tx["entities"]["sender"] = result.get("sender", tx["entities"].get("sender", "UNBEKANNT"))
-            tx["entities"]["receiver"] = result.get("receiver", tx["entities"].get("receiver", "UNBEKANNT"))
-            tx["message_type"] = result.get("message_type", tx.get("message_type", "Meldung"))
-            tx["priority"] = result.get("priority", tx.get("priority", "NORMAL"))
-            tx["context_tags"] = result.get("keywords", tx.get("context_tags", []))
-        except Exception as e:
-            _log_error(f"Self-healing failed for tx {i}: {e}")
-        updated.append(tx)
-        bar.progress((i + 1) / max(len(transmissions), 1))
 
-    st.session_state.transmissions_data = updated
+def _run_self_healing():
+    """Arbeitet die offenen Funkverkehre ab. Der Stand wird nach jedem Verkehr gespeichert;
+    wird der Lauf unterbrochen (Klick, Refresh), lässt er sich fortsetzen."""
+    from backend.llm_client import review_conversation
+    from frontend.progress import HEALING_STAGES, PipelineProgress
+
+    pending = st.session_state[HEALING_KEY]
+    total = max(pending["total"], 1)
+    user_context = st.session_state.get("user_context", "")
+    file_stats = st.session_state.session_metadata.setdefault("file_stats", {})
+
+    st.info("⏳ Self-Healing läuft — die KI prüft alle Funkverkehre mit Ihren Korrekturen. "
+            "Bitte bis zum Abschluss nicht klicken (ein Klick unterbricht den Lauf; "
+            "er kann danach fortgesetzt werden).")
+    progress = PipelineProgress(HEALING_STAGES, start_text="Self-Healing gestartet…")
+    status_box = st.status("Self-Healing läuft…", expanded=True)
+    if pending["removed"]:
+        status_box.write("❌ Als falsch markiert: " + ", ".join(f"„{n}“" for n in pending["removed"]))
+
+    for sid in list(pending["remaining"]):
+        done = pending["total"] - len(pending["remaining"])
+        txs = st.session_state.transmissions_data
+        block = [t for t in txs if t.get("session_id") == sid]
+        content = [t for t in block if (t.get("raw_text") or "").strip()]
+        squelch = [t for t in block if not (t.get("raw_text") or "").strip()]
+        label = f"Funkverkehr {done + 1}/{pending['total']} ({len(content)} Funksprüche)"
+        progress.update("heal", done / total, label)
+        status_box.update(label=f"Self-Healing: {label}")
+
+        new_block = block
+        if content:
+            t0 = time.perf_counter()
+            rev = review_conversation(content, user_context,
+                                      corrections=pending["corrections"], label="Self-Healing")
+            _attribute_llm_cost(file_stats, _dominant_source(content),
+                                time.perf_counter() - t0, rev.get("cost_usd"))
+            if rev.get("transmissions"):
+                new_block = _build_reviewed_transmissions(rev["transmissions"], content, sid) + squelch
+                status_box.write(f"✅ {label}: geprüft → {len(new_block) - len(squelch)} Funksprüche")
+            else:
+                pending["failed"] += 1
+                status_box.write(f"⚠️ {label}: KI-Prüfung fehlgeschlagen "
+                                 f"({rev.get('error') or 'kein gültiges Ergebnis'}) — unverändert")
+
+        rest = [t for t in txs if t.get("session_id") != sid]
+        st.session_state.transmissions_data = sorted(
+            rest + new_block, key=lambda t: t["timestamp_relative"]["start"])
+        pending["remaining"].remove(sid)
+        project_state.autosave()  # Zwischenstand sichern (Unterbrechung → fortsetzbar)
+
+    progress.finish("Self-Healing abgeschlossen")
+    status_box.update(label="Self-Healing abgeschlossen ✅", state="complete", expanded=False)
+    _finish_self_healing(pending)
+    st.rerun()
+
+
+def _finish_self_healing(pending: dict):
+    updated = st.session_state.transmissions_data
     # Die KI kann die vom Benutzer eingegebenen Parteinamen beim Self-Healing anders
     # schreiben (z. B. „Lotze" → „Lotse"). Damit Parteien-Liste und Protokoll
     # übereinstimmen, wird die Liste auf die Schreibweise der Funksprüche abgeglichen.
-    parties = reconcile_parties(parties_val, updated)
+    parties = reconcile_parties(pending["parties"], updated)
     st.session_state.session_metadata["parties"] = parties
+    st.session_state.session_metadata["total_transmissions"] = len(updated)
     st.session_state[PARTIES_KEY] = list(parties)
-    bar.empty()
-    st.success("Self-Healing abgeschlossen.")
-    st.rerun()
+    st.session_state[HEALING_NOTICE_KEY] = {
+        "total": pending["total"],
+        "failed": pending["failed"],
+        "leftover": leftover_names(pending["removed"], updated, parties),
+    }
+    st.session_state.pop(HEALING_KEY, None)
+
+
+def _render_healing_notice():
+    notice = st.session_state.pop(HEALING_NOTICE_KEY, None)
+    if notice:
+        ok = notice["total"] - notice["failed"]
+        msg = f"Self-Healing abgeschlossen: {ok}/{notice['total']} Funkverkehre von der KI neu geprüft."
+        (st.success if not notice["failed"] else st.warning)(msg)
+        if notice["leftover"]:
+            st.warning("Diese als falsch markierten Namen kommen noch im Protokoll vor: "
+                       + ", ".join(f"„{n}“" for n in notice["leftover"])
+                       + " — bitte in der Tabelle prüfen oder erneut synchronisieren.")
+    pending = st.session_state.get(HEALING_KEY)
+    if pending:
+        done = pending["total"] - len(pending["remaining"])
+        st.warning(f"⏸️ Self-Healing wurde unterbrochen ({done}/{pending['total']} "
+                   f"Funkverkehre erledigt).")
+        c1, c2 = st.columns(2)
+        resume = c1.button("▶️ Self-Healing fortsetzen", key="healing_resume", type="primary")
+        if c2.button("Abbrechen (Zwischenstand behalten)", key="healing_discard"):
+            _finish_self_healing(pending)
+            st.rerun()
+        if resume:
+            _run_self_healing()
 
 
 # ---------------------------------------------------------------------------

@@ -12,6 +12,38 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-13
+
+### Behoben
+- **Self-Healing korrigierte die Funksprüche nicht:** „Protokoll neu synchronisieren"
+  schickte jeden Funkspruch einzeln an die KI (z. B. 43 Calls à ~30 s). Jede Interaktion
+  brach den langen Lauf ab — im Beispiel `lkwbrand_gefahrgut_leiben_B_dial_mic` wurde nur
+  der erste Funkspruch geprüft; die Parteien-Liste war schon gespeichert, im Protokoll
+  blieben „Florian Mank"/„Mück". Zudem erfuhr die KI nie, welche Namen der Benutzer als
+  falsch entfernt hatte.
+
+### Geändert
+- **Self-Healing gesamthaft je Funkverkehr:** Alle Funkverkehre werden erneut mit
+  `review_conversation()` geprüft (ein Call je Verkehr, mit Kontext des ganzen
+  Gesprächs). Die Korrekturen des Benutzers gehen als verbindlicher Block in den Prompt
+  (`llm_client.build_healing_corrections()`): Einsatzbezeichnung, Datum, gültige
+  Parteien und **aus der Liste entfernte Namen als Fehlerkennungen**, je mit der
+  vermutlich gemeinten Partei (`views.removed_party_names()`, z. B.
+  „Florian Mank" → „Florian Melk"). Sammelrufe („Alle") zählen nicht als Fehlerkennung.
+- „Protokoll neu synchronisieren" ist immer aktiv (auch ohne neue Änderung, z. B. um
+  ein Protokoll erneut prüfen zu lassen).
+- Nach dem Self-Healing meldet die App, wie viele Verkehre geprüft wurden, und warnt,
+  falls als falsch markierte Namen noch im Protokoll stehen (`views.leftover_names()`).
+
+### Hinzugefügt
+- **Fortschrittsanzeige beim Self-Healing:** Ladebalken (Funkverkehr x/y, Prozent,
+  Laufzeit), Status-Log je Verkehr und Hinweis, während des Laufs nicht zu klicken.
+- **Unterbrochenes Self-Healing fortsetzen:** Der Stand wird nach jedem Verkehr
+  gespeichert (`healing_pending`, auch über Refresh). Phase 2 zeigt dann
+  „▶️ Self-Healing fortsetzen" bzw. „Abbrechen (Zwischenstand behalten)".
+- **🏠 Startseite** in der Sidebar: zurück zum Upload (auch von der Seite
+  „LLM-Protokoll"); ein offenes Projekt wird geschlossen und bleibt gespeichert.
+
 ## [0.3.3] - 2026-12-13
 
 ### Hinzugefügt

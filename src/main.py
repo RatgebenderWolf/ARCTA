@@ -83,10 +83,19 @@ _apply_runtime_overrides()
 # Callbacks/vorigem Lauf sichern (st.rerun() bricht vor dem Autosave am Ende ab).
 project_state.restore_from_url()
 project_state.autosave()
+_pipeline_page = st.Page(_page_pipeline, title="Verarbeitung", icon="📻",
+                         url_path="verarbeitung", default=True)
 _nav = st.navigation([
-    st.Page(_page_pipeline, title="Verarbeitung", icon="📻", url_path="verarbeitung", default=True),
+    _pipeline_page,
     st.Page(render_llm_trace_page, title="LLM-Protokoll", icon="🧾", url_path="llm-protokoll"),
 ])
+# 🏠 Startseite: zurück zum Upload; ein offenes Projekt wird geschlossen (bleibt gespeichert).
+if st.sidebar.button("🏠 Startseite", key="nav_home", width="stretch",
+                     help="Zurück zum Upload. Ein offenes Projekt bleibt gespeichert und "
+                          "kann unter „Gespeicherte Projekte“ fortgesetzt werden.",
+                     on_click=project_state.close_project
+                     if project_state.active_project_id() else None):
+    st.switch_page(_pipeline_page)
 _nav.run()
 project_state.autosave()
 

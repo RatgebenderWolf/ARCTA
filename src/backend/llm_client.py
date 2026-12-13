@@ -655,7 +655,48 @@ ONTOLOGIE (YAML):
 {ontology_yaml}
 
 MANUELLER USER-KONTEXT:
-{user_context}"""
+{user_context}{corrections_block}"""
+
+# Nur beim Self-Healing: verbindliche Korrekturen des Benutzers (Teil des cachebaren
+# Prefix — innerhalb eines Self-Healing-Laufs für alle Verkehre identisch).
+CORRECTIONS_BLOCK_TEMPLATE = """
+
+VERBINDLICHE KORREKTUREN DES BENUTZERS (haben Vorrang vor RAW und BISHER — wende sie im GESAMTEN Verkehr auf clean_text, sender und receiver an):
+{corrections}"""
+
+# Sammelrufe sind keine Partei-Fehlerkennung, auch wenn der Benutzer sie aus der Liste nimmt.
+COLLECTIVE_CALLS = {"alle", "an alle"}
+
+
+def build_healing_corrections(operation_name: str, parties: List[str], date: str,
+                              removed: Dict[str, Optional[str]]) -> str:
+    """Korrekturtext für das Self-Healing.
+
+    ``removed``: Namen, die als Sender/Empfänger im Protokoll vorkommen, vom Benutzer aber
+    aus der Parteien-Liste entfernt wurden (= Fehlerkennungen) → vermutlich gemeinte
+    gültige Partei oder None.
+    """
+    lines = []
+    if operation_name:
+        lines.append(f"- Einsatzbezeichnung: {operation_name}")
+    if date:
+        lines.append(f"- Einsatzdatum: {date}")
+    if parties:
+        lines.append("- Gültige beteiligte Parteien (genau diese Schreibweise verwenden): "
+                     + "; ".join(parties))
+    if removed:
+        lines.append("- Vom Benutzer als FALSCH ERKANNT markierte Namen. Sie dürfen weder in "
+                     "clean_text noch in sender/receiver vorkommen. Ersetze sie durch die "
+                     "gemeinte gültige Partei (bzw. bei Ortsnamen durch den richtigen Ort "
+                     "aus Kontext/Ontologie):")
+        for name, hint in removed.items():
+            lines.append(f'  - "{name}"' + (f' → vermutlich "{hint}"' if hint else ""))
+        lines.append("  Ein falscher Name kann auch ein zerrissener Teil EINES gültigen Namens sein "
+                     '(z. B. "Florian" + "Mück" = "Florian Melk") — dann NICHT als weitere '
+                     "Partei behandeln. Erfinde keine Empfänger.")
+    lines.append('- Sammelrufe wie "Alle" bleiben erlaubt; bei einem Ruf an alle ist receiver "Alle".')
+    return "\n".join(lines)
+
 
 REVIEW_TASK_TEMPLATE = """\
 VERKEHRS-ZEITBEREICH: {range_start}–{range_end}
@@ -713,8 +754,12 @@ def _valid_review_item(item: Any) -> bool:
     return isinstance(item, dict) and required.issubset(item.keys()) and bool((item.get("clean_text") or "").strip())
 
 
-def review_conversation(transmissions: List[dict], user_context: str = "") -> dict:
+def review_conversation(transmissions: List[dict], user_context: str = "",
+                        corrections: str = "", label: str = "Funkverkehr-Review") -> dict:
     """Prüft einen vollständigen Funkverkehr gesamthaft erneut.
+
+    ``corrections`` (Self-Healing): verbindliche Benutzer-Korrekturen, siehe
+    ``build_healing_corrections()``.
 
     Rückgabe: ``{"transmissions": [...] | None, "cost_usd": float|None}``.
     Bei ungültiger/fehlender LLM-Antwort ist ``transmissions`` None — der Aufrufer
@@ -733,6 +778,8 @@ def review_conversation(transmissions: List[dict], user_context: str = "") -> di
     cache_prefix = REVIEW_SYSTEM_PREFIX.format(
         ontology_yaml=ontology_yaml,
         user_context=user_context or "Kein zusätzlicher Kontext.",
+        corrections_block=(CORRECTIONS_BLOCK_TEMPLATE.format(corrections=corrections)
+                           if corrections else ""),
     )
     task = REVIEW_TASK_TEMPLATE.format(
         conversation=_render_conversation(content),
@@ -743,7 +790,7 @@ def review_conversation(transmissions: List[dict], user_context: str = "") -> di
     _reset_cost_state()
     try:
         response_text = _http_post(task, max_tokens=_get_review_max_tokens(),
-                                   cache_prefix=cache_prefix, label="Funkverkehr-Review")
+                                   cache_prefix=cache_prefix, label=label)
     except RuntimeError as e:
         logger.warning("Conversation review failed (HTTP): %s", e)
         return {"transmissions": None, "cost_usd": _review_cost(), "error": str(e)}
