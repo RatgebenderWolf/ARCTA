@@ -11,7 +11,9 @@ TABLE_HEIGHT_PX = 520          # sichtbarer Ausschnitt, darin wird gescrollt
 ROW_HEIGHT_MIN_PX = 70
 ROW_HEIGHT_MAX_PX = 150
 _LINE_PX = 19
-_CHARS_PER_LINE = 55           # Schätzung bei Standardbreite der Textspalten
+TS_COL_PX = 135                # „00:05:30 - 00:05:34" in einer Zeile
+TEXT_COL_PX = 320              # STT-Rohdaten / LLM-verfeinert (Startbreite, ziehbar)
+_CHARS_PER_LINE = 44           # Schätzung bei TEXT_COL_PX
 
 
 def table_row_height(texts) -> int:
@@ -68,9 +70,9 @@ def render_transmission_table(transmissions: list):
         row_height=table_row_height(texts),
         column_config={
             "Nr.": st.column_config.NumberColumn(width=45),
-            "Zeitstempel": st.column_config.TextColumn(width=95),
-            "STT-Rohdaten": st.column_config.TextColumn(width="large"),
-            "LLM-verfeinert": st.column_config.TextColumn(width="large"),
+            "Zeitstempel": st.column_config.TextColumn(width=TS_COL_PX),
+            "STT-Rohdaten": st.column_config.TextColumn(width=TEXT_COL_PX),
+            "LLM-verfeinert": st.column_config.TextColumn(width=TEXT_COL_PX),
             "Sender": st.column_config.TextColumn(width="medium"),
             "Empfänger": st.column_config.TextColumn(width="medium"),
             "Typ": st.column_config.TextColumn(width=80),
