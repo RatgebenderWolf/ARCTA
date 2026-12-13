@@ -280,7 +280,7 @@ class TestMultiReceiverEndToEnd:
         receivers = [tx["entities"]["receiver"] for tx in at.session_state["transmissions_data"]]
         assert "Lastrohr, Pumpe Rohr und Tankrohr" in receivers
         # Tabelle in der UI zeigt den Mehrfach-Empfänger vollständig
-        df = at.table[0].value
+        df = at.dataframe[0].value
         assert "Lastrohr, Pumpe Rohr und Tankrohr" in list(df["Empfänger"])
 
 

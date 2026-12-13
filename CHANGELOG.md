@@ -58,9 +58,13 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **Unterbrochenes Self-Healing fortsetzen:** Der Stand wird nach jedem Verkehr
   gespeichert (`healing_pending`, auch über Refresh). Phase 2 zeigt dann
   „▶️ Self-Healing fortsetzen" bzw. „Abbrechen (Zwischenstand behalten)".
-- **Funkspruch-Tabelle (Phase 2/3) mit Zeilenumbruch:** Lange Funksprüche werden nicht
-  mehr abgeschnitten, sondern vollständig umgebrochen angezeigt (`st.table` statt
-  `st.dataframe`), damit der gesamte Text direkt geprüft werden kann.
+- **Funkspruch-Tabelle (Phase 2/3) mit Zeilenumbruch:** Lange Funksprüche werden
+  umgebrochen statt abgeschnitten (Zeilenhöhe passend zum längsten Spruch,
+  `components.table_row_height()`; das Datagrid bricht erst ab > 64 px um). Die Tabelle
+  bleibt ein scrollbarer Ausschnitt (max. 520 px), Spaltenbreiten sind per Maus änderbar.
+  Spalte „Quelldatei" entfernt — unter der Tabelle steht stattdessen, welche Nummern zu
+  welcher Audiodatei gehören (z. B. „Nr. 1–7: a.wav · Nr. 8–15: b.wav",
+  `components.source_file_ranges()`).
 - **🏠 Startseite** in der Sidebar: zurück zum Upload (auch von der Seite
   „LLM-Protokoll"); ein offenes Projekt wird geschlossen und bleibt gespeichert.
 

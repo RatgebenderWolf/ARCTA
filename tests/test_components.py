@@ -62,7 +62,7 @@ class TestTransmissionTable:
         at = AppTest.from_function(_table_app, default_timeout=10)
         at.run()
         assert not at.exception
-        cols = list(at.table[0].value.columns)
+        cols = list(at.dataframe[0].value.columns)
         assert "Priorität" not in cols and "Tags" not in cols
         assert {"Sender", "Empfänger", "Typ"} <= set(cols)
 
@@ -76,12 +76,27 @@ def _long_text_app():
 
 
 class TestTransmissionTableWrap:
-    def test_long_text_shown_completely_as_static_table(self):
+    def test_scrollable_wrapping_grid_without_source_column(self):
         at = AppTest.from_function(_long_text_app, default_timeout=10)
         at.run()
         assert not at.exception
-        assert len(at.dataframe) == 0  # kein abschneidendes Grid mehr
-        assert at.table[0].value["LLM-verfeinert"][0] == "Langer Funkspruch " * 30
+        df = at.dataframe[0].value
+        assert "Quelldatei" not in df.columns
+        assert df["LLM-verfeinert"][0] == "Langer Funkspruch " * 30
+        assert any("Nr. 1: a.wav" in c.value for c in at.caption)
+
+    def test_row_height_enables_wrapping(self):
+        from frontend.components import ROW_HEIGHT_MAX_PX, table_row_height
+        assert table_row_height(["kurz"]) > 64          # Grid bricht erst ab > 64 px um
+        assert table_row_height(["x" * 200]) > table_row_height(["x" * 60])
+        assert table_row_height(["x" * 5000]) == ROW_HEIGHT_MAX_PX
+
+    def test_source_file_ranges(self):
+        from frontend.components import _format_ranges, source_file_ranges
+        txs = [{"source_file": f} for f in ["a.wav"] * 7 + ["b.wav"] * 8 + ["c.wav"]]
+        assert source_file_ranges(txs) == [(1, 7, "a.wav"), (8, 15, "b.wav"), (16, 16, "c.wav")]
+        assert _format_ranges(source_file_ranges(txs)) == \
+            "Nr. 1–7: a.wav · Nr. 8–15: b.wav · Nr. 16: c.wav"
 
 
 class TestReconcileParties:

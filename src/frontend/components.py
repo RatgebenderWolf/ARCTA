@@ -6,6 +6,39 @@ import streamlit as st
 import pandas as pd
 
 
+# Streamlit-Datagrid bricht Text erst ab einer Zeilenhöhe > 4rem (64 px) um.
+TABLE_HEIGHT_PX = 520          # sichtbarer Ausschnitt, darin wird gescrollt
+ROW_HEIGHT_MIN_PX = 70
+ROW_HEIGHT_MAX_PX = 150
+_LINE_PX = 19
+_CHARS_PER_LINE = 55           # Schätzung bei Standardbreite der Textspalten
+
+
+def table_row_height(texts) -> int:
+    """Zeilenhöhe so, dass der längste Funkspruch (bis zur Obergrenze) umgebrochen
+    vollständig sichtbar ist; mindestens 70 px, damit das Grid überhaupt umbricht."""
+    longest = max((len(t or "") for t in texts), default=0)
+    lines = max(1, -(-longest // _CHARS_PER_LINE))
+    return max(ROW_HEIGHT_MIN_PX, min(ROW_HEIGHT_MAX_PX, lines * _LINE_PX + 12))
+
+
+def source_file_ranges(transmissions: list) -> list:
+    """Zusammenhängende Nr.-Bereiche je Audiodatei: [(von, bis, datei), ...] (1-basiert)."""
+    ranges = []
+    for i, tx in enumerate(transmissions, 1):
+        src = tx.get("source_file") or "-"
+        if ranges and ranges[-1][2] == src:
+            ranges[-1][1] = i
+        else:
+            ranges.append([i, i, src])
+    return [tuple(r) for r in ranges]
+
+
+def _format_ranges(ranges: list) -> str:
+    return " · ".join(f"Nr. {a}–{b}: {src}" if a != b else f"Nr. {a}: {src}"
+                      for a, b, src in ranges)
+
+
 def render_transmission_table(transmissions: list):
     if not transmissions:
         st.info("Keine Funksprüche vorhanden.")
@@ -13,24 +46,38 @@ def render_transmission_table(transmissions: list):
 
     rows = []
     for i, tx in enumerate(transmissions):
-        ts_rel = tx.get("timestamp_relative", {})
-        start = ts_rel.get("start", 0.0) if isinstance(ts_rel, dict) else 0.0
         rows.append({
             "Nr.": i + 1,
             "Zeitstempel": tx.get("timestamp_formatted", "-"),
-            "Quelldatei": tx.get("source_file", "-"),
             "STT-Rohdaten": tx.get("raw_text", ""),
             "LLM-verfeinert": tx.get("refined_text", ""),
             "Sender": tx.get("entities", {}).get("sender", "-"),
             "Empfänger": tx.get("entities", {}).get("receiver", "-"),
             "Typ": tx.get("message_type", "-"),
-            # priority / context_tags bleiben im Datensatz (Export), werden hier nicht angezeigt
+            # source_file / priority / context_tags bleiben im Datensatz (Export),
+            # werden hier nicht angezeigt; die Audiodateien stehen unter der Tabelle.
         })
 
     df = pd.DataFrame(rows)
-    # st.table statt st.dataframe: lange Funksprüche werden umgebrochen statt abgeschnitten,
-    # damit der gesamte Text ohne Aufklappen geprüft werden kann.
-    st.table(df, hide_index=True, border="horizontal")
+    texts = list(df["STT-Rohdaten"]) + list(df["LLM-verfeinert"])
+    # Scrollbarer Ausschnitt, Spaltenbreite per Maus ziehbar; Text wird umgebrochen
+    # (row_height > 64 px). Sehr lange Sprüche: Zelle anklicken zeigt den ganzen Text.
+    st.dataframe(
+        df, hide_index=True, width="stretch",
+        height=min(TABLE_HEIGHT_PX, 38 + len(df) * table_row_height(texts)),
+        row_height=table_row_height(texts),
+        column_config={
+            "Nr.": st.column_config.NumberColumn(width=45),
+            "Zeitstempel": st.column_config.TextColumn(width=95),
+            "STT-Rohdaten": st.column_config.TextColumn(width="large"),
+            "LLM-verfeinert": st.column_config.TextColumn(width="large"),
+            "Sender": st.column_config.TextColumn(width="medium"),
+            "Empfänger": st.column_config.TextColumn(width="medium"),
+            "Typ": st.column_config.TextColumn(width=80),
+        },
+    )
+    st.caption("🎧 Audiodateien: " + _format_ranges(source_file_ranges(transmissions))
+               + " — Spaltenbreite per Maus am Spaltenrand ändern; Zelle anklicken zeigt den vollen Text.")
 
 
 PARTIES_KEY = "field_parties_list"
