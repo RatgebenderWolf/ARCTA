@@ -8,7 +8,6 @@ bezirk: "Bezirksfeuerwehrkommando Melk"
 bezirkskommandant: "Konrad Melk"   # "Konrad" + Bezirksnummer
 
 # Feuerwehren je Abschnitt — liefern die Ortsbezeichnungen der Funkrufzeichen
-# (z.B. "Tank Leiben", "Florian Melk").
 feuerwehren:
   Mank:
     - "Bischofstetten"
